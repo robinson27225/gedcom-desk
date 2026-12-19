@@ -1,0 +1,55 @@
+GEDCOM Desk: setup
+
+WHAT'S IN THIS FOLDER
+  index.html, css/, js/   the page itself (upload these)
+  Code.gs.txt             the small script that lives in the Google Sheet (already pasted, don't upload)
+  SETUP.txt               these steps (don't upload)
+
+STEP 1. CONNECT THE SHEET (done 15 December 2026; the address is in js/config.js)
+  1. Open the GEDCOM Desk sheet.
+  2. Click Extensions, then Apps Script.
+  3. Delete the few lines already in the editor, then paste everything from Code.gs.txt.
+  4. Click the save icon.
+  5. Click Deploy, then New deployment.
+  6. Click the gear next to "Select type" and pick Web app.
+  7. Set "Execute as" to Me and "Who has access" to Anyone.
+  8. Click Deploy. Google asks you to allow access: pick your account,
+     click Advanced, then "Go to (project name)", then Allow.
+  9. Copy the Web app URL it shows (it ends in /exec) and send it to Claude.
+     Claude puts it into js/config.js and sends you a new zip.
+  If you ever change Code.gs, choose Deploy, then Manage deployments, then edit the
+  same deployment and pick New version, so the address stays the same.
+
+UPDATING THE SHEET'S SCRIPT (needed again for version 1.6.0)
+  Version 1.3.0 opens work lists inside GEDCOM Desk, and version 1.6.0 can delete a work list,
+  so the sheet's script needs the new code each time.
+  1. Open the GEDCOM Desk sheet, then click Extensions, then Apps Script.
+  2. Click in the editor, select everything (Cmd+A), and delete it.
+  3. Paste everything from the new Code.gs.txt, then click the save icon.
+  4. Click Deploy, then Manage deployments.
+  5. Click the pencil (Edit) on the deployment that's already there.
+  6. Under Version, pick New version, then click Deploy.
+  The web app address stays the same, so js/config.js doesn't change.
+
+STEP 2. PUT THE PAGE ON THE APPS SERVER
+  Upload index.html, css/, and js/ to apps/robinson27225/gedcom-desk/ on the Apps server, keeping their folders.
+  The page will then be at https://apps.wikitree.com/apps/robinson27225/gedcom-desk/
+
+STEP 3. SHARE THE SHEET WITH THE TEAM
+  In the sheet, click Share and add each helper as an Editor,
+  so they can mark rows Claimed or Created.
+
+HOW THE TEAM USES IT
+  One person opens the page, loads the CC7 CSV and the GEDCOM, types their WikiTree ID,
+  and clicks "Make work list". A new tab appears in the sheet with one row per person who
+  needs a profile, and the list shows at the top of GEDCOM Desk.
+  Helpers open GEDCOM Desk, click the list, and pick a person. They click Claim, create the
+  profile on WikiTree (WikiTree Sourcer's Save Person Data works there), then type the new
+  WikiTree ID and click Mark as done. Those buttons write to the sheet, so everyone sees them.
+  Helpers can still work in the sheet itself if they prefer.
+
+A NOTE ON PRIVACY
+  The web app address works for anyone who has it, so keep it inside the team.
+  It works with this one sheet only. It can add work list tabs, read the tabs listed on
+  the Index tab, and change Work status, Claimed by, and New WikiTree ID on them.
+  It can't read your other files.

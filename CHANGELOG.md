@@ -1,0 +1,78 @@
+# Changelog
+
+The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
+
+## 1.6.3 (not yet released)
+- Search WikiTree now sends the first name, surname, gender, and full birth and death dates (5 years either way), in list mode too, where it used to send only the name. Results with a birth or death year more than 5 years off are left out, and the rest are sorted by how close the dates are and whether the birth and death places share words. A note says how many were left out.
+
+## 1.6.2 (not yet released)
+- Under the note about people not shown, a search finds a hidden person by name, and "Add death date" (with an optional place) brings them back into the list. The date is saved on this computer only, for that GEDCOM file, and the card says so with a "Remove it" button.
+
+## 1.6.1 (not yet released)
+- People who may be living are no longer shown anywhere: not in the list, the counts, a new work list, or the spreadsheet. That means no death or burial recorded and born in the last 100 years, or, with no birth year, a close relative born in the last 100 years. A matched CC7 profile born in the last 100 years with no death date counts too.
+- A note says how many people were left out, with a link to WikiTree's Help:Living_People page. Work lists made earlier hide their "May be living" rows the same way.
+
+## 1.6.0 (not yet released)
+- Delete this work list: a button on an open work list removes its tab and its line on the Index tab, after you confirm. The sheet's version history can still bring it back. The sheet's script needs updating (see SETUP.txt).
+- Check WikiTree, on each person's card: search WikiTree by name (and the full birth or death date, when the GEDCOM has one), or check one WikiTree ID. Each press is one request to the WikiTree API, with appId GEDCOMDesk. "Use this ID" puts a result in the New WikiTree ID box. It works on the Apps server only, because the WikiTree API answers pages there.
+
+## 1.5.1 (not yet released)
+- Given names spelled another way now count as the same name when matching (Katherina and Katharina, Ada and Adda).
+- A third pass looks at family: when a relative is already matched, a CC7 profile one degree either side of that relative, with a close name and dates that don't clash, is offered as a possible match (Henry Budd and Heinrich Budde, John Christopher Boushon and Jean Christophe Aubuchon).
+- Every possible match now says why it was offered.
+
+## 1.5.0 (not yet released)
+- Possible matches now also come from dates and relationships, not only names. When a GEDCOM person's name doesn't match anyone in the CC7, GEDCOM Desk looks for a CC7 profile with the same full birth or death date, or close birth and death years, that fits next to a relative who is already matched (for example the spouse of Hoover-3969). It shows these as possible matches only, with the reason, such as "The name is spelled differently on WikiTree (Moise Bernard Grenier), but the birth date matches, and it fits as spouse of Whaley-381."
+- The reason is on the person's card and in the Notes column of a new work list.
+
+## 1.4.2 (not yet released)
+- A work list made before 1.4.0 has no degrees. It no longer shows an empty Degrees column, and it says how to get a list with degrees.
+
+## 1.4.1 (not yet released)
+- When the CC7's focus person is living and left out of the CC7 file, GEDCOM Desk finds them from the file name (CC7_Bentschneider-5_...) and still works out degrees from the CC7's Degree column.
+
+## 1.4.0 (not yet released)
+- Filter by distance: "Show people within N degrees of this WikiTree profile". It starts on the CC7's own focus person, and any profile matched in the GEDCOM can be used instead.
+- Degrees count parent, child, sibling, and spouse steps, like WikiTree. From the CC7 focus, people already on WikiTree start at their CC7 degree, so each person's number is the degree they would have once added.
+- A sortable Degrees column, and the degree on each person's card.
+- Make work list sends only the people inside the distance filter, with a Degrees column. An open work list can be filtered by degrees too.
+
+## 1.3.2 (not yet released)
+- The text boxes on a person's card open tall enough to read, and you can drag their corner to make them taller.
+- The card no longer stays fixed beside the list, since that squeezed the text boxes. Clicking a name still brings the card into view.
+- A Claim button on the card when you load the files yourself, too. Those claims are kept in this browser; claims in an open work list go to the sheet.
+- Every button on the card now looks like a button.
+
+## 1.3.1 (not yet released)
+- An open work list sorts by Name, Born, Died, Add from, and Work status. Click a column heading; click again to reverse it, and a third time to clear it.
+- The list shows which profile to add from.
+- Clicking a name brings that person's card into view, and on wide screens the card stays in place as you scroll the list.
+
+## 1.3.0 (not yet released)
+- Click a work list at the top of the first screen to open it inside GEDCOM Desk. No files needed.
+- In an open list, pick a person to Claim them, Mark as done with their new WikiTree ID, Skip them, or Release or Reopen them. Each change is saved to the sheet, so the whole team sees it.
+- Lists open on Open people first, with tabs for Claimed, Done, Skipped, and Everyone, and a search box.
+- New work lists carry a Sourcer data column, so WikiTree Sourcer's Save Person Data works on people in an open list. Lists made before 1.3.0 still open, but Sourcer can't read them.
+- A list's address ends in #list= and its name, so it can be bookmarked or shared with the team.
+- The Sourcer box now says Sourcer brings a biography and the sources too, and that Sourcer support for GEDCOM Desk isn't available yet.
+- Needs the new Code.gs in the sheet (see SETUP.txt).
+
+## 1.2.2 (not yet released)
+- Work list links open that list's own tab in the sheet, even when Google asks which account to use first.
+
+## 1.2.1 (not yet released)
+- Work lists already on the desk show at the top of the first screen, before any files are loaded.
+
+## 1.2.0 (not yet released)
+- Mark a person as done in the detail panel, with their new WikiTree ID if you have it. Done people show a green Done chip, move to a Done tab, and leave Needs profile. The marks are kept in this browser.
+- Work lists sent to the sheet show done people as Created, with their WikiTree ID.
+- Save Person Data now carries the GEDCOM sources, so Set Fields from Person Data puts them in the Sources box on WikiTree.
+- Places drop the empty commas some GEDCOMs add ("Hamburg,,,,," becomes "Hamburg"), and surnames in capitals become normal case (BENTSCHNEIDER becomes Bentschneider).
+
+## 1.1.0 (not yet released, folded into 1.2.0)
+- WikiTree Sourcer can read the person open in the detail panel and offer Save Person Data. It needs the GEDCOM Desk site in Sourcer (see sourcer-support/README.txt).
+- Baptism and burial dates go to Sourcer as "before" dates, since they stand in for birth and death.
+
+## 1.0.0 (15 December 2026)
+- First version on the Apps server. Load a CC7 CSV and a GEDCOM, see who needs a WikiTree profile, and send the work list to a new tab in the GEDCOM Desk sheet.
+- WikiTree Developers Style Guide colors and fonts (Roboto, Roboto Mono for numbers), Bootstrap 5.3, and the same header and footer as the Challenge Kit and Marathon Kit.

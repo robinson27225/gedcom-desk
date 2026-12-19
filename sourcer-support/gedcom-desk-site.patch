@@ -1,0 +1,1176 @@
+From bfd1062a7159e9597de708304cff3b5d4c5dc174 Mon Sep 17 00:00:00 2001
+From: Robinson-27225 <65984470+robinson27225@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 17:17:12 +0000
+Subject: [PATCH] Add GEDCOM Desk (wtagedcom): Save Person Data from a GEDCOM
+ Desk person page
+
+GEDCOM Desk on apps.wikitree.com shows GEDCOM people who are not on WikiTree yet.
+The open person is embedded as JSON in script#gedcom-desk-person-data; this site
+reads it as a profile, so the popup offers Save Person Data, including the GEDCOM's
+sources as Sources bullets. The add/merge See also line uses the person's
+FamilySearch ID when the GEDCOM has a well-formed one. The site sets personRepoRef
+to the GEDCOM ID, so the change explanation names the GEDCOM person instead of the
+page URL, for example "Gustav Hahn (1903-1964) from GEDCOM Desk profile #I55".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ browser_variants/firefox/manifest.json        |   1 +
+ browser_variants/safari/ios/manifest.json     |   1 +
+ browser_variants/safari/macos/manifest.json   |   1 +
+ .../base/browser/popup/popup_simple_base.mjs  |   2 +-
+ extension/manifest.json                       |   1 +
+ .../site/all/core/register_site_data.mjs      |   1 +
+ .../site/wikitree/browser/wikitree_popup.mjs  |   6 +
+ .../wtagedcom/browser/wtagedcom_content.js    |  25 ++++
+ .../browser/wtagedcom_extract_data.js         | 117 +++++++++++++++++
+ .../wtagedcom/browser/wtagedcom_popup.html    |  12 ++
+ .../wtagedcom/browser/wtagedcom_popup.mjs     |  46 +++++++
+ .../browser/wtagedcom_popup_search.mjs        |  26 ++++
+ .../core/wtagedcom_all_citations.mjs          |  49 ++++++++
+ .../wtagedcom/core/wtagedcom_ed_reader.mjs    | 119 ++++++++++++++++++
+ .../core/wtagedcom_generalize_data.mjs        |  43 +++++++
+ .../wtagedcom/core/wtagedcom_site_data.mjs    |  41 ++++++
+ scripts/run_test.js                           |   1 +
+ .../extracted_data/ref/anna_schulz.json       |  44 +++++++
+ .../ref/greta_beispiel_messy.json             |  24 ++++
+ .../extracted_data/ref/hans_mustermann.json   |  31 +++++
+ .../wtagedcom/extracted_data/ref/no_name.json |   4 +
+ .../extracted_data/ref/no_person_open.json    |   4 +
+ .../generalized_data/ref/anna_schulz.json     |  60 +++++++++
+ .../ref/greta_beispiel_messy.json             |  20 +++
+ .../generalized_data/ref/hans_mustermann.json |  38 ++++++
+ .../generalized_data/ref/no_name.json         |   1 +
+ .../generalized_data/ref/no_person_open.json  |   1 +
+ .../wtagedcom/saved_pages/anna_schulz.html    |   4 +
+ .../saved_pages/greta_beispiel_messy.html     |   4 +
+ .../saved_pages/hans_mustermann.html          |   4 +
+ unit_tests/wtagedcom/saved_pages/no_name.html |   4 +
+ .../wtagedcom/saved_pages/no_person_open.html |   4 +
+ unit_tests/wtagedcom/wtagedcom_test.mjs       |  31 +++++
+ .../wtagedcom_test_content_and_citation.mjs   |  64 ++++++++++
+ 34 files changed, 833 insertions(+), 1 deletion(-)
+ create mode 100644 extension/site/wtagedcom/browser/wtagedcom_content.js
+ create mode 100644 extension/site/wtagedcom/browser/wtagedcom_extract_data.js
+ create mode 100644 extension/site/wtagedcom/browser/wtagedcom_popup.html
+ create mode 100644 extension/site/wtagedcom/browser/wtagedcom_popup.mjs
+ create mode 100644 extension/site/wtagedcom/browser/wtagedcom_popup_search.mjs
+ create mode 100644 extension/site/wtagedcom/core/wtagedcom_all_citations.mjs
+ create mode 100644 extension/site/wtagedcom/core/wtagedcom_ed_reader.mjs
+ create mode 100644 extension/site/wtagedcom/core/wtagedcom_generalize_data.mjs
+ create mode 100644 extension/site/wtagedcom/core/wtagedcom_site_data.mjs
+ create mode 100755 unit_tests/wtagedcom/extracted_data/ref/anna_schulz.json
+ create mode 100755 unit_tests/wtagedcom/extracted_data/ref/greta_beispiel_messy.json
+ create mode 100755 unit_tests/wtagedcom/extracted_data/ref/hans_mustermann.json
+ create mode 100755 unit_tests/wtagedcom/extracted_data/ref/no_name.json
+ create mode 100755 unit_tests/wtagedcom/extracted_data/ref/no_person_open.json
+ create mode 100755 unit_tests/wtagedcom/generalized_data/ref/anna_schulz.json
+ create mode 100755 unit_tests/wtagedcom/generalized_data/ref/greta_beispiel_messy.json
+ create mode 100755 unit_tests/wtagedcom/generalized_data/ref/hans_mustermann.json
+ create mode 100755 unit_tests/wtagedcom/generalized_data/ref/no_name.json
+ create mode 100755 unit_tests/wtagedcom/generalized_data/ref/no_person_open.json
+ create mode 100644 unit_tests/wtagedcom/saved_pages/anna_schulz.html
+ create mode 100644 unit_tests/wtagedcom/saved_pages/greta_beispiel_messy.html
+ create mode 100644 unit_tests/wtagedcom/saved_pages/hans_mustermann.html
+ create mode 100644 unit_tests/wtagedcom/saved_pages/no_name.html
+ create mode 100644 unit_tests/wtagedcom/saved_pages/no_person_open.html
+ create mode 100644 unit_tests/wtagedcom/wtagedcom_test.mjs
+ create mode 100644 unit_tests/wtagedcom/wtagedcom_test_content_and_citation.mjs
+
+diff --git a/browser_variants/firefox/manifest.json b/browser_variants/firefox/manifest.json
+index 4d563f7..3ab4661 100644
+--- a/browser_variants/firefox/manifest.json
++++ b/browser_variants/firefox/manifest.json
+@@ -126,6 +126,7 @@
+     "*://apps.bundesarchiv.de/gedenkbuch/*",
+     "*://apps.ilsos.gov/isavital/*",
+     "*://apps.wikitree.com/apps/*/cemetery-map/*",
++    "*://apps.wikitree.com/apps/*/gedcom-desk/*",
+     "*://apps.wikitree.com/apps/*/headstone-tool/*",
+     "*://archive.org/*",
+     "*://archives.novascotia.ca/vital-statistics/*",
+diff --git a/browser_variants/safari/ios/manifest.json b/browser_variants/safari/ios/manifest.json
+index e6c8019..4fdcdfb 100644
+--- a/browser_variants/safari/ios/manifest.json
++++ b/browser_variants/safari/ios/manifest.json
+@@ -127,6 +127,7 @@
+     "*://apps.bundesarchiv.de/gedenkbuch/*",
+     "*://apps.ilsos.gov/isavital/*",
+     "*://apps.wikitree.com/apps/*/cemetery-map/*",
++    "*://apps.wikitree.com/apps/*/gedcom-desk/*",
+     "*://apps.wikitree.com/apps/*/headstone-tool/*",
+     "*://archive.org/*",
+     "*://archives.novascotia.ca/vital-statistics/*",
+diff --git a/browser_variants/safari/macos/manifest.json b/browser_variants/safari/macos/manifest.json
+index c811c66..72dad04 100644
+--- a/browser_variants/safari/macos/manifest.json
++++ b/browser_variants/safari/macos/manifest.json
+@@ -124,6 +124,7 @@
+     "*://apps.bundesarchiv.de/gedenkbuch/*",
+     "*://apps.ilsos.gov/isavital/*",
+     "*://apps.wikitree.com/apps/*/cemetery-map/*",
++    "*://apps.wikitree.com/apps/*/gedcom-desk/*",
+     "*://apps.wikitree.com/apps/*/headstone-tool/*",
+     "*://archive.org/*",
+     "*://archives.novascotia.ca/vital-statistics/*",
+diff --git a/extension/base/browser/popup/popup_simple_base.mjs b/extension/base/browser/popup/popup_simple_base.mjs
+index 68c2dc4..387f494 100644
+--- a/extension/base/browser/popup/popup_simple_base.mjs
++++ b/extension/base/browser/popup/popup_simple_base.mjs
+@@ -239,7 +239,7 @@ async function setupSimplePopupMenu(input) {
+   }
+ 
+   if (generalizedData.sourceType == "profile") {
+-    addSavePersonDataMenuItem(menu, data);
++    addSavePersonDataMenuItem(menu, data, input.getAllCitationsForSavePersonDataFunction);
+   } else {
+     if (input.buildCitationFunction) {
+       await addBuildCitationMenuItems(
+diff --git a/extension/manifest.json b/extension/manifest.json
+index c37e218..3aee121 100644
+--- a/extension/manifest.json
++++ b/extension/manifest.json
+@@ -124,6 +124,7 @@
+     "*://apps.bundesarchiv.de/gedenkbuch/*",
+     "*://apps.ilsos.gov/isavital/*",
+     "*://apps.wikitree.com/apps/*/cemetery-map/*",
++    "*://apps.wikitree.com/apps/*/gedcom-desk/*",
+     "*://apps.wikitree.com/apps/*/headstone-tool/*",
+     "*://archive.org/*",
+     "*://archives.novascotia.ca/vital-statistics/*",
+diff --git a/extension/site/all/core/register_site_data.mjs b/extension/site/all/core/register_site_data.mjs
+index 9157cb2..3983936 100644
+--- a/extension/site/all/core/register_site_data.mjs
++++ b/extension/site/all/core/register_site_data.mjs
+@@ -116,6 +116,7 @@ import "../../wiewaswie/core/wiewaswie_site_data.mjs";
+ import "../../wikipedia/core/wikipedia_site_data.mjs";
+ import "../../wikitree/core/wikitree_site_data.mjs";
+ import "../../wol/core/wol_site_data.mjs";
++import "../../wtagedcom/core/wtagedcom_site_data.mjs";
+ import "../../wtahdstn/core/wtahdstn_site_data.mjs";
+ import "../../yadvashem/core/yadvashem_site_data.mjs";
+ import "../../yorkshireburials/core/yorkshireburials_site_data.mjs";
+diff --git a/extension/site/wikitree/browser/wikitree_popup.mjs b/extension/site/wikitree/browser/wikitree_popup.mjs
+index 6246a76..b4746fc 100644
+--- a/extension/site/wikitree/browser/wikitree_popup.mjs
++++ b/extension/site/wikitree/browser/wikitree_popup.mjs
+@@ -1024,6 +1024,11 @@ function getProfileLinkForAddMerge(personEd, personGd) {
+       // Ideally the extract would work on pages like this too:
+       // https://www.findmypast.co.uk/search-family-tree/transcript?id=1518223580&ref=30EB72DD-C6FD-4B08-90BF-94A6335344D2
+       linkString = "[" + url + "FindMyPast profile]";
++    } else if (personGd.sourceOfData == "wtagedcom") {
++      // GEDCOM Desk pages show a person from a file in the browser, so link the FamilySearch ID if the GEDCOM has one
++      if (personEd.familySearchId) {
++        linkString = "{{FamilySearch|" + personEd.familySearchId + "}}";
++      }
+     }
+   }
+   return linkString;
+@@ -2165,6 +2170,7 @@ function getPersonDataExplanationText(ed, gd, otherSiteData) {
+   if (otherSiteData) {
+     externalSiteName = otherSiteData.repositoryName;
+   }
++
+   text = addToExplanationText(text, " from " + externalSiteName);
+ 
+   if (gd.personRepoRef) {
+diff --git a/extension/site/wtagedcom/browser/wtagedcom_content.js b/extension/site/wtagedcom/browser/wtagedcom_content.js
+new file mode 100644
+index 0000000..c3a456b
+--- /dev/null
++++ b/extension/site/wtagedcom/browser/wtagedcom_content.js
+@@ -0,0 +1,25 @@
++/*
++MIT License
++
++Copyright (c) 2020 Robert M Pavey
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
++*/
++
++siteContentInit("wtagedcom");
+diff --git a/extension/site/wtagedcom/browser/wtagedcom_extract_data.js b/extension/site/wtagedcom/browser/wtagedcom_extract_data.js
+new file mode 100644
+index 0000000..da759d9
+--- /dev/null
++++ b/extension/site/wtagedcom/browser/wtagedcom_extract_data.js
+@@ -0,0 +1,117 @@
++/*
++MIT License
++
++Copyright (c) 2020-2025 Robert M Pavey and the wikitree-sourcer contributors.
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
++*/
++
++// No imports or requires allowed. See docs/dev_notes/extract_data_design
++
++// GEDCOM Desk (https://apps.wikitree.com/apps/robinson27225/gedcom-desk/) reads a GEDCOM file in the
++// browser. When a person is open in its detail panel, the page holds that person as JSON in
++// <script type="application/json" id="gedcom-desk-person-data">. Dates are already in Sourcer's
++// form ("12 Feb 1919", "about 1850", "before 1900").
++function extractData(document, url) {
++  let result = { url: url, success: false };
++
++  const script = document.querySelector("script#gedcom-desk-person-data");
++  if (!script || !script.textContent) {
++    return result;
++  }
++
++  let data = undefined;
++  try {
++    data = JSON.parse(script.textContent);
++  } catch (e) {
++    return result;
++  }
++  if (!data || typeof data.schema != "string" || !data.schema.startsWith("gedcom-desk-person/") || !data.name) {
++    return result;
++  }
++
++  function str(value) {
++    return typeof value == "string" ? value : "";
++  }
++  function event(e) {
++    e = e || {};
++    return { date: str(e.date), place: str(e.place) };
++  }
++  function person(p) {
++    if (!p || (!p.given && !p.surname)) {
++      return undefined;
++    }
++    return { given: str(p.given), surname: str(p.surname) };
++  }
++
++  // A person with no name at all is not worth saving.
++  if (!str(data.name.given) && !str(data.name.surname)) {
++    return result;
++  }
++
++  result.gedcomId = str(data.gedcomId);
++  result.givenNames = str(data.name.given);
++  result.lastNameAtBirth = str(data.name.surname);
++  result.currentLastName = str(data.name.current);
++  result.otherLastNames = Array.isArray(data.name.married) ? data.name.married.map(str).filter((n) => n) : [];
++  result.gender = str(data.gender);
++  result.birth = event(data.birth);
++  result.death = event(data.death);
++
++  let father = person(data.father);
++  let mother = person(data.mother);
++  if (father) {
++    result.father = father;
++  }
++  if (mother) {
++    result.mother = mother;
++  }
++
++  result.spouses = [];
++  if (Array.isArray(data.spouses)) {
++    for (let s of data.spouses) {
++      let spouse = person(s);
++      if (spouse) {
++        spouse.marriageDate = str(s.marriageDate);
++        spouse.marriagePlace = str(s.marriagePlace);
++        result.spouses.push(spouse);
++      }
++    }
++  }
++
++  // Only a well-formed FamilySearch ID, since it goes into a {{FamilySearch}} template
++  let familySearchId = str(data.familySearchId).trim().toUpperCase();
++  result.familySearchId = /^[A-Z0-9]{4}-[A-Z0-9]{3,4}$/.test(familySearchId) ? familySearchId : "";
++
++  // One line per source, so that each one stays a single bullet in the Sources section
++  result.sources = Array.isArray(data.sources)
++    ? data.sources
++        .map((t) =>
++          str(t)
++            .replace(/\s*\n\s*/g, " ")
++            .trim()
++        )
++        .filter((t) => t)
++    : [];
++
++  result.success = true;
++  return result;
++}
++
++// No exports allowed. See docs/dev_notes/extract_data_design
+diff --git a/extension/site/wtagedcom/browser/wtagedcom_popup.html b/extension/site/wtagedcom/browser/wtagedcom_popup.html
+new file mode 100644
+index 0000000..4486fd7
+--- /dev/null
++++ b/extension/site/wtagedcom/browser/wtagedcom_popup.html
+@@ -0,0 +1,12 @@
++<!DOCTYPE html>
++<html>
++  <head>
++    <link rel="stylesheet" href="/base/browser/popup/popup.css" />
++  </head>
++  <body>
++    <nav id="menu" class="menu">
++      <label class="messageLabel"> WikiTree Sourcer initializing menu ... </label>
++    </nav>
++    <script type="module" src="wtagedcom_popup.mjs"></script>
++  </body>
++</html>
+diff --git a/extension/site/wtagedcom/browser/wtagedcom_popup.mjs b/extension/site/wtagedcom/browser/wtagedcom_popup.mjs
+new file mode 100644
+index 0000000..7e55ae7
+--- /dev/null
++++ b/extension/site/wtagedcom/browser/wtagedcom_popup.mjs
+@@ -0,0 +1,46 @@
++/*
++MIT License
++
++Copyright (c) 2020-2025 Robert M Pavey and the wikitree-sourcer contributors.
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
++*/
++
++import { setupSimplePopupMenu } from "/base/browser/popup/popup_simple_base.mjs";
++import { initPopup } from "/base/browser/popup/popup_init.mjs";
++import { generalizeData } from "../core/wtagedcom_generalize_data.mjs";
++import { getAllCitationsForSavePersonData } from "../core/wtagedcom_all_citations.mjs";
++
++// GEDCOM Desk shows people from a GEDCOM file who are not on WikiTree yet. Each person is a
++// profile (sourceType "profile"), so the menu offers Save Person Data, for use with
++// "Set Fields from Person Data" on WikiTree's Add Person page. The sources listed in the GEDCOM go
++// along as a list for the Sources section.
++async function setupWtagedcomPopupMenu(extractedData) {
++  let input = {
++    extractedData: extractedData,
++    extractFailedMessage: "It looks like a GEDCOM Desk page, but no person is open. Click a person in the list first.",
++    generalizeFailedMessage: "It looks like a GEDCOM Desk page, but the person shown has no usable data.",
++    generalizeDataFunction: generalizeData,
++    getAllCitationsForSavePersonDataFunction: getAllCitationsForSavePersonData,
++    siteNameToExcludeFromSearch: "wtagedcom",
++  };
++  setupSimplePopupMenu(input);
++}
++
++initPopup("wtagedcom", setupWtagedcomPopupMenu);
+diff --git a/extension/site/wtagedcom/browser/wtagedcom_popup_search.mjs b/extension/site/wtagedcom/browser/wtagedcom_popup_search.mjs
+new file mode 100644
+index 0000000..e9d3f4d
+--- /dev/null
++++ b/extension/site/wtagedcom/browser/wtagedcom_popup_search.mjs
+@@ -0,0 +1,26 @@
++/*
++MIT License
++
++Copyright (c) 2020-2025 Robert M Pavey and the wikitree-sourcer contributors.
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
++*/
++
++// GEDCOM Desk has nothing to search, so there is no search menu item. This file is
++// still needed because the popup imports <site>_popup_search.mjs for every registered site.
+diff --git a/extension/site/wtagedcom/core/wtagedcom_all_citations.mjs b/extension/site/wtagedcom/core/wtagedcom_all_citations.mjs
+new file mode 100644
+index 0000000..4795280
+--- /dev/null
++++ b/extension/site/wtagedcom/core/wtagedcom_all_citations.mjs
+@@ -0,0 +1,49 @@
++/*
++MIT License
++
++Copyright (c) 2020-2025 Robert M Pavey and the wikitree-sourcer contributors.
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
++*/
++
++// The GEDCOM's source citations for this person, as GEDCOM Desk lists them (title, then page).
++// They are saved with the person data so that "Set Fields from Person Data" puts them in the
++// Sources section, one bullet each. Sourcer only does this when its option
++// 'Automatically do "Build All Citations" during "Save Person Data"' is on (it is by default).
++function buildAllCitationsString(sources) {
++  return getSourceLines(sources)
++    .map((source) => "* " + source + "\n")
++    .join("");
++}
++
++function getSourceLines(sources) {
++  return (sources || []).map((source) => source.replace(/\s*\n\s*/g, " ").trim()).filter((source) => source);
++}
++
++async function getAllCitationsForSavePersonData(data) {
++  let text = buildAllCitationsString(data.extractedData.sources);
++  if (text) {
++    data.allCitationsCount = getSourceLines(data.extractedData.sources).length;
++    data.allCitationsString = text;
++    data.allCitationsType = "source";
++  }
++  return { success: true };
++}
++
++export { buildAllCitationsString, getAllCitationsForSavePersonData };
+diff --git a/extension/site/wtagedcom/core/wtagedcom_ed_reader.mjs b/extension/site/wtagedcom/core/wtagedcom_ed_reader.mjs
+new file mode 100644
+index 0000000..8f4d964
+--- /dev/null
++++ b/extension/site/wtagedcom/core/wtagedcom_ed_reader.mjs
+@@ -0,0 +1,119 @@
++/*
++MIT License
++
++Copyright (c) 2020-2025 Robert M Pavey and the wikitree-sourcer contributors.
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
++*/
++
++import { ExtractedDataReader } from "../../../base/core/extracted_data_reader.mjs";
++
++class WtagedcomEdReader extends ExtractedDataReader {
++  constructor(ed) {
++    super(ed);
++  }
++
++  ////////////////////////////////////////////////////////////////////////////////////////////////////
++  // Overrides of the relevant get functions used in commonGeneralizeData
++  ////////////////////////////////////////////////////////////////////////////////////////////////////
++
++  // A GEDCOM Desk person is a person in a family tree, not a record, so Sourcer offers Save Person Data.
++  getSourceType() {
++    return "profile";
++  }
++
++  getNameObj() {
++    let nameObj = this.makeNameObjFromForenamesAndLastName(this.ed.givenNames, this.ed.lastNameAtBirth);
++    if (nameObj) {
++      // other married names, beyond the current last name
++      let lnab = this.ed.lastNameAtBirth;
++      let cln = this.ed.currentLastName;
++      let others = (this.ed.otherLastNames || []).filter((n, i, a) => n != lnab && n != cln && a.indexOf(n) == i);
++      if (others.length) {
++        nameObj.otherLastNames = others.join(", ");
++      }
++    }
++    return nameObj;
++  }
++
++  makePlace(placeString) {
++    return placeString ? this.makePlaceObjFromFullPlaceName(placeString) : undefined;
++  }
++
++  getGender() {
++    let gender = (this.ed.gender || "").toLowerCase();
++    if (gender == "male" || gender == "female") {
++      return gender;
++    }
++    return "";
++  }
++
++  getLastNameAtBirth() {
++    return this.ed.lastNameAtBirth || "";
++  }
++
++  getLastNameAtDeath() {
++    return this.ed.currentLastName || "";
++  }
++
++  getBirthDateObj() {
++    return this.makeDateObjFromDateString(this.ed.birth ? this.ed.birth.date : "");
++  }
++
++  getBirthPlaceObj() {
++    return this.makePlace(this.ed.birth ? this.ed.birth.place : "");
++  }
++
++  getDeathDateObj() {
++    return this.makeDateObjFromDateString(this.ed.death ? this.ed.death.date : "");
++  }
++
++  getDeathPlaceObj() {
++    return this.makePlace(this.ed.death ? this.ed.death.place : "");
++  }
++
++  getSpouses() {
++    let spouses = [];
++    for (let s of this.ed.spouses || []) {
++      let nameObj = this.makeNameObjFromForenamesAndLastName(s.given, s.surname);
++      let spouse = this.makeSpouseObj(
++        nameObj,
++        this.makeDateObjFromDateString(s.marriageDate),
++        this.makePlace(s.marriagePlace)
++      );
++      if (spouse) {
++        spouses.push(spouse);
++      }
++    }
++    return spouses.length ? spouses : undefined;
++  }
++
++  getParents() {
++    let f = this.ed.father;
++    let m = this.ed.mother;
++    return this.makeParentsFromForenamesAndLastNames(
++      f ? f.given : "",
++      f ? f.surname : "",
++      m ? m.given : "",
++      m ? m.surname : ""
++    );
++  }
++}
++
++export { WtagedcomEdReader };
+diff --git a/extension/site/wtagedcom/core/wtagedcom_generalize_data.mjs b/extension/site/wtagedcom/core/wtagedcom_generalize_data.mjs
+new file mode 100644
+index 0000000..7d34371
+--- /dev/null
++++ b/extension/site/wtagedcom/core/wtagedcom_generalize_data.mjs
+@@ -0,0 +1,43 @@
++/*
++MIT License
++
++Copyright (c) 2020-2025 Robert M Pavey and the wikitree-sourcer contributors.
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
++*/
++
++import { commonGeneralizeData } from "../../../base/core/generalize_data_creation.mjs";
++import { WtagedcomEdReader } from "./wtagedcom_ed_reader.mjs";
++
++// This function generalizes the data extracted from the page content.
++function generalizeData(input) {
++  let edReader = new WtagedcomEdReader(input.extractedData);
++  let result = commonGeneralizeData("wtagedcom", edReader);
++
++  // A GEDCOM Desk page shows a person from a GEDCOM file loaded in the browser, so its URL means
++  // nothing to other people. The person's GEDCOM ID names them instead, for example in the
++  // change explanation: "... from GEDCOM Desk profile #I55".
++  let gedcomId = input.extractedData && input.extractedData.gedcomId;
++  if (result && gedcomId) {
++    result.personRepoRef = "#" + gedcomId.replace(/@/g, "");
++  }
++  return result;
++}
++
++export { generalizeData };
+diff --git a/extension/site/wtagedcom/core/wtagedcom_site_data.mjs b/extension/site/wtagedcom/core/wtagedcom_site_data.mjs
+new file mode 100644
+index 0000000..0520ec9
+--- /dev/null
++++ b/extension/site/wtagedcom/core/wtagedcom_site_data.mjs
+@@ -0,0 +1,41 @@
++/*
++MIT License
++
++Copyright (c) 2020-2025 Robert M Pavey and the wikitree-sourcer contributors.
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
++*/
++
++import { registerSite } from "../../../base/core/site_registry.mjs";
++
++const siteData = {
++  siteName: "wtagedcom",
++  matches: ["*://apps.wikitree.com/apps/*/gedcom-desk/*"],
++  repositoryName: "GEDCOM Desk",
++  usPhoneNumber: "",
++  email: "",
++  address: "",
++  baseUrl: "",
++};
++
++function register() {
++  registerSite(siteData);
++}
++
++register();
+diff --git a/scripts/run_test.js b/scripts/run_test.js
+index 3a1cf03..81dda59 100644
+--- a/scripts/run_test.js
++++ b/scripts/run_test.js
+@@ -109,6 +109,7 @@ const siteNames = [
+   "wikipedia",
+   "wikitree",
+   "wol",
++  "wtagedcom",
+   "wtahdstn",
+   "yadvashem",
+   "yorkshireburials",
+diff --git a/unit_tests/wtagedcom/extracted_data/ref/anna_schulz.json b/unit_tests/wtagedcom/extracted_data/ref/anna_schulz.json
+new file mode 100755
+index 0000000..8a77e8d
+--- /dev/null
++++ b/unit_tests/wtagedcom/extracted_data/ref/anna_schulz.json
+@@ -0,0 +1,44 @@
++{
++  "url": "https://apps.wikitree.com/apps/robinson27225/gedcom-desk/#person=I20",
++  "success": true,
++  "gedcomId": "@I20@",
++  "givenNames": "Anna Maria",
++  "lastNameAtBirth": "Schulz",
++  "currentLastName": "Wolff",
++  "otherLastNames": [
++    "Meyer",
++    "Wolff"
++  ],
++  "gender": "female",
++  "birth": {
++    "date": "before 3 Mar 1861",
++    "place": "Rostock, Mecklenburg-Schwerin, Deutschland"
++  },
++  "death": {
++    "date": "Jun 1930",
++    "place": "Chicago, Cook, Illinois, United States"
++  },
++  "father": {
++    "given": "Heinrich",
++    "surname": "Schulz"
++  },
++  "spouses": [
++    {
++      "given": "Johann",
++      "surname": "Meyer",
++      "marriageDate": "12 May 1882",
++      "marriagePlace": "Rostock, Mecklenburg-Schwerin, Deutschland"
++    },
++    {
++      "given": "Karl",
++      "surname": "Wolff",
++      "marriageDate": "about 1895",
++      "marriagePlace": ""
++    }
++  ],
++  "familySearchId": "",
++  "sources": [
++    "Standesamt Rostock, Heiratsregister 1882, Nr. 141",
++    "Kirchenbuch Rostock St. Marien, Taufen 1861, S. 23"
++  ]
++}
+\ No newline at end of file
+diff --git a/unit_tests/wtagedcom/extracted_data/ref/greta_beispiel_messy.json b/unit_tests/wtagedcom/extracted_data/ref/greta_beispiel_messy.json
+new file mode 100755
+index 0000000..73aeb6d
+--- /dev/null
++++ b/unit_tests/wtagedcom/extracted_data/ref/greta_beispiel_messy.json
+@@ -0,0 +1,24 @@
++{
++  "url": "https://apps.wikitree.com/apps/robinson27225/gedcom-desk/#person=I7",
++  "success": true,
++  "gedcomId": "@I7@",
++  "givenNames": "Greta",
++  "lastNameAtBirth": "Beispiel",
++  "currentLastName": "Beispiel",
++  "otherLastNames": [],
++  "gender": "female",
++  "birth": {
++    "date": "1850",
++    "place": "Lübeck"
++  },
++  "death": {
++    "date": "",
++    "place": ""
++  },
++  "spouses": [],
++  "familySearchId": "",
++  "sources": [
++    "Kirchenbuch Lübeck, Taufen 1850",
++    "Adressbuch Lübeck 1880"
++  ]
++}
+\ No newline at end of file
+diff --git a/unit_tests/wtagedcom/extracted_data/ref/hans_mustermann.json b/unit_tests/wtagedcom/extracted_data/ref/hans_mustermann.json
+new file mode 100755
+index 0000000..30ec289
+--- /dev/null
++++ b/unit_tests/wtagedcom/extracted_data/ref/hans_mustermann.json
+@@ -0,0 +1,31 @@
++{
++  "url": "https://apps.wikitree.com/apps/robinson27225/gedcom-desk/#person=I3",
++  "success": true,
++  "gedcomId": "@I3@",
++  "givenNames": "Hans",
++  "lastNameAtBirth": "Mustermann",
++  "currentLastName": "Mustermann",
++  "otherLastNames": [],
++  "gender": "male",
++  "birth": {
++    "date": "about 1912",
++    "place": "Hamburg, Deutschland"
++  },
++  "death": {
++    "date": "1980",
++    "place": ""
++  },
++  "father": {
++    "given": "Ernst",
++    "surname": "Mustermann"
++  },
++  "mother": {
++    "given": "Elise",
++    "surname": "Beispiel"
++  },
++  "spouses": [],
++  "familySearchId": "ZZZZ-ZZZ",
++  "sources": [
++    "Staatsarchiv Hamburg, Standesamt Hamburg, Geburtsregister 1912, Nr. 123/1912"
++  ]
++}
+\ No newline at end of file
+diff --git a/unit_tests/wtagedcom/extracted_data/ref/no_name.json b/unit_tests/wtagedcom/extracted_data/ref/no_name.json
+new file mode 100755
+index 0000000..89202d4
+--- /dev/null
++++ b/unit_tests/wtagedcom/extracted_data/ref/no_name.json
+@@ -0,0 +1,4 @@
++{
++  "url": "https://apps.wikitree.com/apps/robinson27225/gedcom-desk/#person=I9",
++  "success": false
++}
+\ No newline at end of file
+diff --git a/unit_tests/wtagedcom/extracted_data/ref/no_person_open.json b/unit_tests/wtagedcom/extracted_data/ref/no_person_open.json
+new file mode 100755
+index 0000000..3a359c2
+--- /dev/null
++++ b/unit_tests/wtagedcom/extracted_data/ref/no_person_open.json
+@@ -0,0 +1,4 @@
++{
++  "url": "https://apps.wikitree.com/apps/robinson27225/gedcom-desk/",
++  "success": false
++}
+\ No newline at end of file
+diff --git a/unit_tests/wtagedcom/generalized_data/ref/anna_schulz.json b/unit_tests/wtagedcom/generalized_data/ref/anna_schulz.json
+new file mode 100755
+index 0000000..59e6d2c
+--- /dev/null
++++ b/unit_tests/wtagedcom/generalized_data/ref/anna_schulz.json
+@@ -0,0 +1,60 @@
++{
++  "sourceOfData": "wtagedcom",
++  "sourceType": "profile",
++  "recordType": "Unclassified",
++  "name": {
++    "lastName": "Schulz",
++    "forenames": "Anna Maria",
++    "otherLastNames": "Meyer"
++  },
++  "personGender": "female",
++  "lastNameAtBirth": "Schulz",
++  "lastNameAtDeath": "Wolff",
++  "birthDate": {
++    "qualifier": 3,
++    "dateString": "3 Mar 1861"
++  },
++  "birthPlace": {
++    "placeString": "Rostock, Mecklenburg-Schwerin, Deutschland"
++  },
++  "deathDate": {
++    "dateString": "Jun 1930"
++  },
++  "deathPlace": {
++    "placeString": "Chicago, Cook, Illinois, United States"
++  },
++  "spouses": [
++    {
++      "name": {
++        "lastName": "Meyer",
++        "forenames": "Johann"
++      },
++      "marriageDate": {
++        "dateString": "12 May 1882"
++      },
++      "marriagePlace": {
++        "placeString": "Rostock, Mecklenburg-Schwerin, Deutschland"
++      }
++    },
++    {
++      "name": {
++        "lastName": "Wolff",
++        "forenames": "Karl"
++      },
++      "marriageDate": {
++        "qualifier": 2,
++        "dateString": "1895"
++      }
++    }
++  ],
++  "parents": {
++    "father": {
++      "name": {
++        "lastName": "Schulz",
++        "forenames": "Heinrich"
++      }
++    }
++  },
++  "hasValidData": true,
++  "personRepoRef": "#I20"
++}
+\ No newline at end of file
+diff --git a/unit_tests/wtagedcom/generalized_data/ref/greta_beispiel_messy.json b/unit_tests/wtagedcom/generalized_data/ref/greta_beispiel_messy.json
+new file mode 100755
+index 0000000..7cbbf8a
+--- /dev/null
++++ b/unit_tests/wtagedcom/generalized_data/ref/greta_beispiel_messy.json
+@@ -0,0 +1,20 @@
++{
++  "sourceOfData": "wtagedcom",
++  "sourceType": "profile",
++  "recordType": "Unclassified",
++  "name": {
++    "lastName": "Beispiel",
++    "forenames": "Greta"
++  },
++  "personGender": "female",
++  "lastNameAtBirth": "Beispiel",
++  "lastNameAtDeath": "Beispiel",
++  "birthDate": {
++    "dateString": "1850"
++  },
++  "birthPlace": {
++    "placeString": "Lübeck"
++  },
++  "hasValidData": true,
++  "personRepoRef": "#I7"
++}
+\ No newline at end of file
+diff --git a/unit_tests/wtagedcom/generalized_data/ref/hans_mustermann.json b/unit_tests/wtagedcom/generalized_data/ref/hans_mustermann.json
+new file mode 100755
+index 0000000..481cd3b
+--- /dev/null
++++ b/unit_tests/wtagedcom/generalized_data/ref/hans_mustermann.json
+@@ -0,0 +1,38 @@
++{
++  "sourceOfData": "wtagedcom",
++  "sourceType": "profile",
++  "recordType": "Unclassified",
++  "name": {
++    "lastName": "Mustermann",
++    "forenames": "Hans"
++  },
++  "personGender": "male",
++  "lastNameAtBirth": "Mustermann",
++  "lastNameAtDeath": "Mustermann",
++  "birthDate": {
++    "qualifier": 2,
++    "dateString": "1912"
++  },
++  "birthPlace": {
++    "placeString": "Hamburg, Deutschland"
++  },
++  "deathDate": {
++    "dateString": "1980"
++  },
++  "parents": {
++    "father": {
++      "name": {
++        "lastName": "Mustermann",
++        "forenames": "Ernst"
++      }
++    },
++    "mother": {
++      "name": {
++        "lastName": "Beispiel",
++        "forenames": "Elise"
++      }
++    }
++  },
++  "hasValidData": true,
++  "personRepoRef": "#I3"
++}
+\ No newline at end of file
+diff --git a/unit_tests/wtagedcom/generalized_data/ref/no_name.json b/unit_tests/wtagedcom/generalized_data/ref/no_name.json
+new file mode 100755
+index 0000000..9e26dfe
+--- /dev/null
++++ b/unit_tests/wtagedcom/generalized_data/ref/no_name.json
+@@ -0,0 +1 @@
++{}
+\ No newline at end of file
+diff --git a/unit_tests/wtagedcom/generalized_data/ref/no_person_open.json b/unit_tests/wtagedcom/generalized_data/ref/no_person_open.json
+new file mode 100755
+index 0000000..9e26dfe
+--- /dev/null
++++ b/unit_tests/wtagedcom/generalized_data/ref/no_person_open.json
+@@ -0,0 +1 @@
++{}
+\ No newline at end of file
+diff --git a/unit_tests/wtagedcom/saved_pages/anna_schulz.html b/unit_tests/wtagedcom/saved_pages/anna_schulz.html
+new file mode 100644
+index 0000000..a1962db
+--- /dev/null
++++ b/unit_tests/wtagedcom/saved_pages/anna_schulz.html
+@@ -0,0 +1,4 @@
++<!doctype html>
++<html lang="en"><head><meta charset="utf-8"><title>GEDCOM Desk</title></head><body>
++<aside id="detail"><script type="application/json" id="gedcom-desk-person-data">{"schema":"gedcom-desk-person/1","gedcomId":"@I20@","name":{"given":"Anna Maria","surname":"Schulz","married":["Meyer","Wolff"],"current":"Wolff"},"gender":"female","birth":{"date":"before 3 Mar 1861","place":"Rostock, Mecklenburg-Schwerin, Deutschland"},"death":{"date":"Jun 1930","place":"Chicago, Cook, Illinois, United States"},"spouses":[{"given":"Johann","surname":"Meyer","marriageDate":"12 May 1882","marriagePlace":"Rostock, Mecklenburg-Schwerin, Deutschland"},{"given":"Karl","surname":"Wolff","marriageDate":"about 1895","marriagePlace":""}],"familySearchId":"","sources":["Standesamt Rostock, Heiratsregister 1882, Nr. 141","Kirchenbuch Rostock St. Marien, Taufen 1861, S. 23"],"father":{"given":"Heinrich","surname":"Schulz"}}</script><h2>Anna Maria Schulz</h2></aside>
++</body></html>
+diff --git a/unit_tests/wtagedcom/saved_pages/greta_beispiel_messy.html b/unit_tests/wtagedcom/saved_pages/greta_beispiel_messy.html
+new file mode 100644
+index 0000000..a7623ba
+--- /dev/null
++++ b/unit_tests/wtagedcom/saved_pages/greta_beispiel_messy.html
+@@ -0,0 +1,4 @@
++<!doctype html>
++<html lang="en"><head><meta charset="utf-8"><title>GEDCOM Desk</title></head><body>
++<aside id="detail"><script type="application/json" id="gedcom-desk-person-data">{"schema":"gedcom-desk-person/1","gedcomId":"@I7@","name":{"given":"Greta","surname":"Beispiel","married":[],"current":"Beispiel"},"gender":"female","birth":{"date":"1850","place":"Lübeck"},"death":{"date":"","place":""},"spouses":[],"familySearchId":"not an id}} [[Category:Test]]","sources":["Kirchenbuch Lübeck,\n  Taufen 1850","   ","Adressbuch Lübeck 1880"]}</script><h2>Greta Beispiel</h2></aside>
++</body></html>
+diff --git a/unit_tests/wtagedcom/saved_pages/hans_mustermann.html b/unit_tests/wtagedcom/saved_pages/hans_mustermann.html
+new file mode 100644
+index 0000000..9c18dad
+--- /dev/null
++++ b/unit_tests/wtagedcom/saved_pages/hans_mustermann.html
+@@ -0,0 +1,4 @@
++<!doctype html>
++<html lang="en"><head><meta charset="utf-8"><title>GEDCOM Desk</title></head><body>
++<aside id="detail"><script type="application/json" id="gedcom-desk-person-data">{"schema":"gedcom-desk-person/1","gedcomId":"@I3@","name":{"given":"Hans","surname":"Mustermann","married":[],"current":"Mustermann"},"gender":"male","birth":{"date":"about 1912","place":"Hamburg, Deutschland"},"death":{"date":"1980","place":""},"spouses":[],"familySearchId":"ZZZZ-ZZZ","sources":["Staatsarchiv Hamburg, Standesamt Hamburg, Geburtsregister 1912, Nr. 123/1912"],"father":{"given":"Ernst","surname":"Mustermann"},"mother":{"given":"Elise","surname":"Beispiel"}}</script><h2>Hans Mustermann</h2></aside>
++</body></html>
+diff --git a/unit_tests/wtagedcom/saved_pages/no_name.html b/unit_tests/wtagedcom/saved_pages/no_name.html
+new file mode 100644
+index 0000000..b4f58e1
+--- /dev/null
++++ b/unit_tests/wtagedcom/saved_pages/no_name.html
+@@ -0,0 +1,4 @@
++<!doctype html>
++<html lang="en"><head><meta charset="utf-8"><title>GEDCOM Desk</title></head><body>
++<aside id="detail"><script type="application/json" id="gedcom-desk-person-data">{"schema":"gedcom-desk-person/1","gedcomId":"@I9@","name":{"given":"","surname":""},"gender":"","birth":{"date":"1900"},"death":{},"spouses":[],"sources":[]}</script><h2>(no name)</h2></aside>
++</body></html>
+diff --git a/unit_tests/wtagedcom/saved_pages/no_person_open.html b/unit_tests/wtagedcom/saved_pages/no_person_open.html
+new file mode 100644
+index 0000000..9859102
+--- /dev/null
++++ b/unit_tests/wtagedcom/saved_pages/no_person_open.html
+@@ -0,0 +1,4 @@
++<!doctype html>
++<html lang="en"><head><meta charset="utf-8"><title>GEDCOM Desk</title></head><body>
++<aside id="detail"><div class="muted">Pick a name in the list to see where to add them and the fields to paste.</div></aside>
++</body></html>
+diff --git a/unit_tests/wtagedcom/wtagedcom_test.mjs b/unit_tests/wtagedcom/wtagedcom_test.mjs
+new file mode 100644
+index 0000000..519448a
+--- /dev/null
++++ b/unit_tests/wtagedcom/wtagedcom_test.mjs
+@@ -0,0 +1,31 @@
++/*
++MIT License
++
++Copyright (c) 2020-2025 Robert M Pavey and the wikitree-sourcer contributors.
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
++*/
++
++import * as test_content_and_citation from "./wtagedcom_test_content_and_citation.mjs";
++
++async function runTests(testManager) {
++  await test_content_and_citation.runTests(testManager);
++}
++
++export { runTests };
+diff --git a/unit_tests/wtagedcom/wtagedcom_test_content_and_citation.mjs b/unit_tests/wtagedcom/wtagedcom_test_content_and_citation.mjs
+new file mode 100644
+index 0000000..dd0cc13
+--- /dev/null
++++ b/unit_tests/wtagedcom/wtagedcom_test_content_and_citation.mjs
+@@ -0,0 +1,64 @@
++/*
++MIT License
++
++Copyright (c) 2020-2025 Robert M Pavey and the wikitree-sourcer contributors.
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
++*/
++
++import { generalizeData } from "../../extension/site/wtagedcom/core/wtagedcom_generalize_data.mjs";
++
++import { runExtractDataTests } from "../test_utils/test_extract_data_utils.mjs";
++import { runGeneralizeDataTests } from "../test_utils/test_generalize_data_utils.mjs";
++
++const regressionData = [
++  {
++    // A person with parents, an "about" birth year and a FamilySearch ID (all invented)
++    caseName: "hans_mustermann",
++    url: "https://apps.wikitree.com/apps/robinson27225/gedcom-desk/#person=I3",
++  },
++  {
++    // A woman with two marriages, a baptism date standing in for birth, and only a father
++    caseName: "anna_schulz",
++    url: "https://apps.wikitree.com/apps/robinson27225/gedcom-desk/#person=I20",
++  },
++  {
++    // A FamilySearch ID that is not well formed, a source split over two lines, and a blank source
++    caseName: "greta_beispiel_messy",
++    url: "https://apps.wikitree.com/apps/robinson27225/gedcom-desk/#person=I7",
++  },
++  {
++    // A person with no name at all: nothing to save
++    caseName: "no_name",
++    url: "https://apps.wikitree.com/apps/robinson27225/gedcom-desk/#person=I9",
++  },
++  {
++    // The page before anyone is picked: nothing to save
++    caseName: "no_person_open",
++    url: "https://apps.wikitree.com/apps/robinson27225/gedcom-desk/",
++  },
++];
++
++async function runTests(testManager) {
++  await runExtractDataTests("wtagedcom", regressionData, testManager);
++
++  await runGeneralizeDataTests("wtagedcom", generalizeData, regressionData, testManager);
++}
++
++export { runTests };
+-- 
+2.43.0
+

@@ -1,0 +1,411 @@
+/* GEDCOM Desk: file parsing and matching */
+var GF = {};
+GF.parseCSV = function (text) {
+  var rows = [], row = [], f = '', q = false, i, c;
+  text = text.replace(/^﻿/, '');
+  for (i = 0; i < text.length; i++) {
+    c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; }
+      else f += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(f); rows.push(row); row = []; f = '';
+    } else f += c;
+  }
+  if (f !== '' || row.length) { row.push(f); rows.push(row); }
+  if (!rows.length) return [];
+  var head = rows[0].map(function (h) { return h.trim(); });
+  var out = [];
+  for (i = 1; i < rows.length; i++) {
+    var r = rows[i], o = {};
+    for (var j = 0; j < head.length; j++) o[head[j]] = (r[j] || '').trim();
+    if (o['WikiTree ID']) out.push(o);
+  }
+  return out;
+};
+GF.norm = function (s) {
+  return (s || '').toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+};
+GF.skel = function (s) {
+  s = GF.norm(s).replace(/ /g, '');
+  if (!s) return '';
+  s = s.replace(/ph/g, 'f').replace(/ck/g, 'k').replace(/dt/g, 't').replace(/th/g, 't').replace(/tz/g, 'z').replace(/c/g, 'k').replace(/d/g, 't').replace(/v/g, 'f').replace(/w/g, 'f').replace(/h/g, '');
+  var first = s[0];
+  s = first + s.slice(1).replace(/[aeiouy]/g, '');
+  return s.replace(/(.)\1+/g, '$1');
+};
+GF.year = function (s) { var m = (s || '').match(/(\d{4})/); return m ? parseInt(m[1], 10) : null; };
+GF.MON = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
+GF.MONN = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+GF.wtDate = function (g) {
+  if (!g) return { date: '', status: '', text: '' };
+  var s = g.toUpperCase().trim(), status = '';
+  var m = s.match(/^BET\s+(.+?)\s+AND\s+(.+)$/);
+  if (m) { var a = GF.wtDate(m[1]), b = GF.wtDate(m[2]); return { date: a.date, status: 'about', text: 'between ' + a.text + ' and ' + b.text }; }
+  m = s.match(/^(ABT|ABOUT|CIRCA|CA|EST|CAL|BEF|AFT|FROM|TO)\.?\s+(.+)$/);
+  if (m) { status = { ABT: 'about', ABOUT: 'about', CIRCA: 'about', CA: 'about', EST: 'about', CAL: 'about', BEF: 'before', AFT: 'after', FROM: 'after', TO: 'before' }[m[1]]; s = m[2]; }
+  var p = s.split(/\s+/), d = '', mo = 0, y = '';
+  if (p.length === 3) { d = p[0]; mo = GF.MON[p[1]] || 0; y = p[2]; }
+  else if (p.length === 2) { mo = GF.MON[p[0]] || 0; y = p[1]; }
+  else y = p[0];
+  if (!/^\d{3,4}$/.test(y)) return { date: g, status: status, text: g };
+  y = ('000' + y).slice(-4);
+  var iso = y, txt = y;
+  if (mo) { iso += '-' + ('0' + mo).slice(-2); txt = GF.MONN[mo] + ' ' + y; if (d) { iso += '-' + ('0' + d).slice(-2); txt = parseInt(d, 10) + ' ' + txt; } }
+  return { date: iso, status: status, text: (status ? status + ' ' : '') + txt, day: !!(d && mo) };
+};
+/* "Hamburg,,,,," and "Hamburg, , Germany" become "Hamburg" and "Hamburg, Germany". */
+GF.place = function (s) { return String(s || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean).join(', '); };
+/* A surname typed in capitals ("BENTSCHNEIDER", "VON DER HEYDE") becomes "Bentschneider", "von der Heyde". */
+GF.PARTICLES = { von: 1, van: 1, de: 1, der: 1, den: 1, zu: 1, zum: 1, zur: 1, ten: 1, ter: 1, la: 1, le: 1, du: 1, des: 1, di: 1, da: 1 };
+GF.nameCase = function (s) {
+  s = String(s || '');
+  if (!/[A-ZÄÖÜ]{2}/.test(s) || s !== s.toUpperCase()) return s;
+  return s.toLowerCase().split(' ').map(function (w, i, a) {
+    if (a.length > 1 && i < a.length - 1 && GF.PARTICLES[w]) return w;
+    return w.replace(/(^|[-'])(\S)/g, function (m, p, c) { return p + c.toUpperCase(); });
+  }).join(' ');
+};
+GF.parseGED = function (text) {
+  var lines = text.replace(/^﻿/, '').split(/\r\n|\r|\n/);
+  var recs = {}, stack = [];
+  lines.forEach(function (ln) {
+    var m = ln.match(/^\s*(\d+)\s+(@[^@]+@\s+)?(\S+)(?:\s(.*))?$/);
+    if (!m) return;
+    var lv = +m[1], node = { tag: m[3], val: m[4] || '', kids: [] };
+    if (m[2]) node.id = m[2].trim();
+    if (node.tag === 'CONC' || node.tag === 'CONT') {
+      var par = stack[lv - 1];
+      if (par) par.val += (node.tag === 'CONT' ? '\n' : '') + node.val;
+      return;
+    }
+    stack[lv] = node; stack.length = lv + 1;
+    if (lv === 0) { if (node.id) recs[node.id] = node; }
+    else if (stack[lv - 1]) stack[lv - 1].kids.push(node);
+  });
+  function kid(n, t) { for (var i = 0; i < n.kids.length; i++) if (n.kids[i].tag === t) return n.kids[i]; return null; }
+  function kids(n, t) { return n.kids.filter(function (k) { return k.tag === t; }); }
+  function kv(n, t) { var k = n && kid(n, t); return k ? k.val.trim() : ''; }
+  function srcs(n, out) {
+    kids(n, 'SOUR').forEach(function (s) {
+      var title = s.val, page = kv(s, 'PAGE');
+      if (/^@/.test(s.val) && recs[s.val]) { var r = recs[s.val]; title = kv(r, 'TITL') || kv(r, 'ABBR') || ''; var au = kv(r, 'AUTH'); if (au) title = au + ', ' + title; }
+      title = (title || '').trim();
+      if (!title && !page) return;
+      var t = title + (page ? ', ' + page : '');
+      if (out.indexOf(t) < 0) out.push(t);
+    });
+  }
+  function ev(n, tags) {
+    for (var i = 0; i < tags.length; i++) { var e = kid(n, tags[i]); if (e) return { kind: tags[i], date: kv(e, 'DATE'), place: GF.place(kv(e, 'PLAC')), node: e }; }
+    return { kind: '', date: '', place: '', node: null };
+  }
+  var people = {}, fams = {};
+  Object.keys(recs).forEach(function (id) {
+    var r = recs[id];
+    if (r.tag === 'FAM') fams[id] = { husb: kv(r, 'HUSB'), wife: kv(r, 'WIFE'), chil: kids(r, 'CHIL').map(function (c) { return c.val.trim(); }), marr: ev(r, ['MARR']) };
+    if (r.tag !== 'INDI') return;
+    var names = kids(r, 'NAME'), nm = names[0], given = '', sur = '', married = [];
+    if (nm) {
+      var mm = nm.val.match(/^([^\/]*)\/([^\/]*)\/?(.*)$/);
+      given = kv(nm, 'GIVN') || (mm ? mm[1] : nm.val).trim();
+      sur = GF.nameCase(kv(nm, 'SURN') || (mm ? mm[2] : '').trim());
+      names.slice(1).forEach(function (n2) {
+        var t = kv(n2, 'TYPE').toLowerCase(), m2 = n2.val.match(/\/([^\/]*)\//);
+        if (m2 && m2[1].trim() && (t === '' || /marr|aka|also/.test(t))) married.push(GF.nameCase(m2[1].trim()));
+      });
+      var mn = kv(nm, '_MARNM'); if (mn) married.push(GF.nameCase(mn.replace(/\//g, '').trim()));
+    }
+    kids(r, '_MARNM').forEach(function (k) { married.push(GF.nameCase(k.val.replace(/\//g, '').trim())); });
+    var b = ev(r, ['BIRT', 'CHR', 'BAPM']), d = ev(r, ['DEAT', 'BURI', 'CREM']);
+    var fs = kv(r, '_FSFTID') || kv(r, '_FID') || kv(r, 'FSID') || kv(r, '_FSID');
+    kids(r, 'REFN').forEach(function (k) { if (/familysearch/i.test(kv(k, 'TYPE')) && !fs) fs = k.val.trim(); });
+    if (fs && !/^[A-Z0-9]{4}-[A-Z0-9]{3,4}$/i.test(fs)) fs = '';
+    var sources = []; srcs(r, sources); r.kids.forEach(function (k) { if (k.kids.length && k.tag !== 'SOUR') srcs(k, sources); });
+    var deathEvent = !!kid(r, 'DEAT') || !!kid(r, 'BURI');
+    people[id] = {
+      id: id, given: given.replace(/\s+/g, ' '), surname: sur, married: married.filter(Boolean),
+      sex: kv(r, 'SEX'), birth: b, death: d, deathFlag: deathEvent,
+      famc: kids(r, 'FAMC').map(function (k) { return k.val.trim(); }), fams: kids(r, 'FAMS').map(function (k) { return k.val.trim(); }),
+      fsid: fs.toUpperCase(), sources: sources
+    };
+  });
+  return { people: people, fams: fams };
+};
+GF.match = function (ged, cc7) {
+  var idx = cc7.map(function (c) {
+    var g = GF.norm(c['Given Name(s)']).split(' ').filter(Boolean);
+    return { row: c, wtid: c['WikiTree ID'], given: g, sur: [GF.norm(c['Last name at birth']), GF.norm(c['Current last name'])].filter(Boolean), skel: [GF.skel(c['Last name at birth']), GF.skel(c['Current last name'])].filter(Boolean), by: GF.year(c['Birth date']), dy: GF.year(c['Death date']) };
+  });
+  var out = {};
+  Object.keys(ged.people).forEach(function (id) {
+    var p = ged.people[id];
+    var g = GF.norm(p.given).split(' ').filter(Boolean);
+    var sur = [p.surname].concat(p.married).map(GF.norm).filter(Boolean);
+    var sk = [p.surname].concat(p.married).map(GF.skel).filter(Boolean);
+    var by = GF.year(p.birth.date), dy = GF.year(p.death.date);
+    var best = null, bestScore = 0;
+    idx.forEach(function (c) {
+      if (!g.length || !c.given.length) return;
+      var firstSame = g[0] === c.given[0];
+      // Same given name, or the same name spelled another way (Katherina and Katharina, Ada and Adda)
+      var anyGiven = g.some(function (x) { return c.given.some(function (y) { return x === y || (x.length > 2 && GF.skel(x) === GF.skel(y)) || GF.like(x, y) >= 0.7; }); });
+      if (!anyGiven) return;
+      var surSame = sur.some(function (x) { return c.sur.indexOf(x) >= 0; });
+      var surLike = surSame || sk.some(function (x) { return c.skel.indexOf(x) >= 0; });
+      if (!surLike) return;
+      var score = 0;
+      score += surSame ? 3 : 1;
+      score += firstSame ? 3 : 1;
+      if (by && c.by) { var dd = Math.abs(by - c.by); if (dd === 0) score += 4; else if (dd <= 2) score += 1; else return; }
+      if (dy && c.dy) { var de = Math.abs(dy - c.dy); if (de === 0) score += 2; else if (de > 2) return; }
+      if (score > bestScore) { bestScore = score; best = c; }
+    });
+    var status = 'missing';
+    if (best) status = bestScore >= 9 ? 'match' : 'possible';
+    out[id] = { status: status, wtid: best ? best.wtid : '', score: bestScore, cc7: best ? best.row : null,
+      why: status === 'possible' ? 'The name or dates are a little different on WikiTree (' + GF.cc7Name(best.row) + '). Check that it is the same person.' : '' };
+  });
+  GF.matchByDates(ged, idx, out);
+  GF.matchByFamily(ged, idx, out);
+  return out;
+};
+/* Third pass, for people still unmatched who have a relative already matched: a CC7 profile
+   at the right distance from that relative (one degree either way) whose name is close in both
+   given name and surname, and whose dates don't clash, is a possible match. Only ever "possible". */
+GF.matchByFamily = function (ged, idx, out) {
+  var taken = {};
+  Object.keys(out).forEach(function (id) { if (out[id].status !== 'missing') taken[out[id].wtid] = true; });
+  function deg(row) { return /^\d+$/.test(String((row || {})['Degree'] || '').trim()) ? parseInt(row['Degree'], 10) : null; }
+  var cands = [];
+  Object.keys(ged.people).forEach(function (id) {
+    if (out[id].status !== 'missing') return;
+    var p = ged.people[id];
+    var anchors = GF.relatives(ged, id).filter(function (r) { return out[r.id] && out[r.id].status === 'match' && deg(out[r.id].cc7) != null; })
+      .map(function (r) { return { role: r.role, wtid: out[r.id].wtid, deg: deg(out[r.id].cc7) }; });
+    if (!anchors.length) return;
+    var g = GF.norm(p.given).split(' ').filter(Boolean);
+    var by = GF.year(p.birth.date), dy = GF.year(p.death.date);
+    idx.forEach(function (c) {
+      if (taken[c.wtid] || !g.length || !c.given.length) return;
+      var cdeg = deg(c.row); if (cdeg == null) return;
+      var a = null;
+      anchors.forEach(function (x) { if (!a && Math.abs(x.deg - cdeg) <= 1) a = x; });
+      if (!a) return;
+      if (by && c.by && Math.abs(by - c.by) > 10) return;
+      if (dy && c.dy && Math.abs(dy - c.dy) > 10) return;
+      var gl = 0;
+      g.forEach(function (x) { c.given.forEach(function (y) { gl = Math.max(gl, GF.like(x, y)); }); });
+      var sl = Math.max(GF.like(p.surname, c.row['Last name at birth']), GF.like(p.surname, c.row['Current last name']));
+      p.married.forEach(function (m) { sl = Math.max(sl, GF.like(m, c.row['Current last name'])); });
+      var close = (by && c.by && Math.abs(by - c.by) <= 5) || (dy && c.dy && Math.abs(dy - c.dy) <= 5);
+      // Close on both names, or close on one when the other is spelled very differently but the dates agree
+      // (Henry and Heinrich Budd(e), Boushon and Aubuchon)
+      if (!(gl >= 0.6 && sl >= 0.45) && !(close && gl + sl >= 1.2 && gl >= 0.25 && sl >= 0.25)) return;
+      var dateNote = by && c.by && by === c.by ? 'the birth year matches' : dy && c.dy && dy === c.dy ? 'the death year matches' : 'the dates are close';
+      if (!(by && c.by) && !(dy && c.dy)) { if (gl < 0.8 || sl < 0.7) return; dateNote = 'no dates to compare'; }
+      cands.push({ id: id, c: c, score: gl * 4 + sl * 4 + (by && c.by ? 2 - Math.min(2, Math.abs(by - c.by) / 2) : 0), a: a, dateNote: dateNote });
+    });
+  });
+  cands.sort(function (x, y) { return y.score - x.score; });
+  var used = {};
+  cands.forEach(function (k) {
+    if (used[k.c.wtid] || out[k.id].status !== 'missing') return;
+    used[k.c.wtid] = true;
+    var row = k.c.row, nm = (row['Given Name(s)'] + ' ' + (row['Last name at birth'] !== row['Current last name'] && row['Current last name'] ? '(' + row['Last name at birth'] + ') ' + row['Current last name'] : row['Last name at birth'])).trim();
+    out[k.id] = { status: 'possible', wtid: k.c.wtid, score: Math.round(k.score), cc7: row, byFamily: true,
+      why: 'WikiTree has ' + nm + ' at the right distance to be the ' + GF.INV[k.a.role] + ' of ' + k.a.wtid + ', and ' + k.dateNote + '. Check that it is the same person.' };
+  });
+};
+/* Letter-pair likeness of two words, 0 to 1 (Moses and Moise 0.5, Grenia and Grenier 0.73). */
+GF.INV = { father: 'child', mother: 'child', child: 'parent', spouse: 'spouse', sibling: 'sibling' };
+GF.cc7Name = function (row) { return (row['Given Name(s)'] + ' ' + (row['Last name at birth'] !== row['Current last name'] && row['Current last name'] ? '(' + row['Last name at birth'] + ') ' + row['Current last name'] : row['Last name at birth'])).trim(); };
+GF.like = function (a, b) {
+  a = GF.norm(a).replace(/ /g, ''); b = GF.norm(b).replace(/ /g, '');
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  var pa = [], pb = [], i, n = 0;
+  for (i = 0; i < a.length - 1; i++) pa.push(a.substr(i, 2));
+  for (i = 0; i < b.length - 1; i++) pb.push(b.substr(i, 2));
+  if (!pa.length || !pb.length) return 0;
+  pa.forEach(function (x) { var j = pb.indexOf(x); if (j >= 0) { n++; pb.splice(j, 1); } });
+  return 2 * n / (pa.length + pb.length + n);
+};
+GF.fullIso = function (s) { var m = (s || '').match(/^(\d{4}-\d\d-\d\d)$/); return m && !/-00/.test(m[1]) ? m[1] : ''; };
+/* Second pass, for people the names didn't match: a CC7 profile whose dates agree and that
+   sits in the right place next to a relative already matched (spouse of Hoover-3969, and so on)
+   is a possible match even when the name is spelled differently. Only ever "possible". */
+GF.matchByDates = function (ged, idx, out) {
+  var taken = {};
+  Object.keys(out).forEach(function (id) { if (out[id].status === 'match') taken[out[id].wtid] = true; });
+  var cands = [];
+  Object.keys(ged.people).forEach(function (id) {
+    if (out[id].status !== 'missing') return;
+    var p = ged.people[id];
+    var bIso = GF.fullIso(GF.wtDate(p.birth.date).status ? '' : GF.wtDate(p.birth.date).date);
+    var dIso = GF.fullIso(GF.wtDate(p.death.date).status ? '' : GF.wtDate(p.death.date).date);
+    var by = GF.year(p.birth.date), dy = GF.year(p.death.date);
+    if (!by && !dy) return;
+    var anchors = GF.relatives(ged, id).filter(function (r) { return out[r.id] && out[r.id].status === 'match'; }).map(function (r) {
+      var row = out[r.id].cc7 || {}, q = ged.people[r.id];
+      return { role: r.role, wtid: out[r.id].wtid, deg: /^\d+$/.test(String(row['Degree'] || '')) ? parseInt(row['Degree'], 10) : null, surname: q.surname };
+    });
+    idx.forEach(function (c) {
+      if (taken[c.wtid]) return;
+      var row = c.row, why = [], dp = 0;
+      var cb = GF.fullIso(row['Birth date']), cd = GF.fullIso(row['Death date']);
+      if (bIso && cb && bIso === cb) { dp += 5; why.push('the birth date matches'); }
+      else if (by && c.by) { var db = Math.abs(by - c.by); if (db === 0) dp += 2; else if (db <= 2) dp += 1; else if (db > 10) return; }
+      if (dIso && cd && dIso === cd) { dp += 5; why.push('the death date matches'); }
+      else if (dy && c.dy) { var de = Math.abs(dy - c.dy); if (de === 0) dp += 2; else if (de <= 2) dp += 1; else if (de > 10) return; }
+      if (dp < 4) return;
+      var gl = Math.max.apply(null, [0].concat(GF.norm(p.given).split(' ').filter(Boolean).map(function (g) { return Math.max.apply(null, [0].concat(c.given.map(function (x) { return GF.like(g, x); }))); })));
+      var sl = Math.max(GF.like(p.surname, row['Last name at birth']), GF.like(p.surname, row['Current last name']));
+      var rel = 0, relNote = '';
+      anchors.forEach(function (a) {
+        var cdeg = /^\d+$/.test(String(row['Degree'] || '')) ? parseInt(row['Degree'], 10) : null;
+        var ok = a.deg == null || cdeg == null || Math.abs(a.deg - cdeg) <= 1;
+        var pts = ok ? 2 : 0;
+        if (a.role === 'spouse' && a.surname && GF.skel(a.surname) && GF.skel(a.surname) === GF.skel(row['Current last name']) && GF.skel(a.surname) !== GF.skel(row['Last name at birth'])) { pts += 3; }
+        if (pts > rel) { rel = pts; relNote = GF.INV[a.role] + ' of ' + a.wtid; }
+      });
+      var nameOk = gl >= 0.5 || sl >= 0.5;
+      if (!(dp >= 5 && (nameOk || rel >= 2)) && !(dp >= 4 && rel >= 2 && nameOk)) return;
+      var score = dp + rel + gl * 3 + sl * 3;
+      if (relNote) why.push('it fits as ' + relNote);
+      cands.push({ id: id, c: c, score: score, why: why });
+    });
+  });
+  cands.sort(function (a, b) { return b.score - a.score; });
+  var used = {};
+  cands.forEach(function (k) {
+    if (used[k.c.wtid] || out[k.id].status !== 'missing') return;
+    used[k.c.wtid] = true;
+    var row = k.c.row, nm = (row['Given Name(s)'] + ' ' + (row['Last name at birth'] !== row['Current last name'] && row['Current last name'] ? '(' + row['Last name at birth'] + ') ' + row['Current last name'] : row['Last name at birth'])).trim();
+    var why = k.why.slice(), last = why.pop();
+    out[k.id] = { status: 'possible', wtid: k.c.wtid, score: Math.round(k.score), cc7: row, byDates: true,
+      why: 'The name is spelled differently on WikiTree (' + nm + '), but ' + (why.length ? why.join(', ') + ', and ' : '') + last + '.' };
+  });
+};
+GF.relatives = function (ged, id) {
+  var p = ged.people[id], rel = [];
+  p.famc.forEach(function (f) { var F = ged.fams[f]; if (!F) return; if (F.husb) rel.push({ id: F.husb, role: 'father' }); if (F.wife) rel.push({ id: F.wife, role: 'mother' }); F.chil.forEach(function (c) { if (c !== id) rel.push({ id: c, role: 'sibling' }); }); });
+  p.fams.forEach(function (f) { var F = ged.fams[f]; if (!F) return; var sp = F.husb === id ? F.wife : F.husb; if (sp) rel.push({ id: sp, role: 'spouse' }); F.chil.forEach(function (c) { rel.push({ id: c, role: 'child' }); }); });
+  return rel.filter(function (r) { return ged.people[r.id]; });
+};
+/* Degrees: the fewest parent, child, sibling, or spouse steps from the seeds.
+   seeds maps GEDCOM ID to a starting degree (0 for the chosen profile, or each
+   matched person's CC7 degree). Returns a map of GEDCOM ID to degree. */
+GF.degrees = function (ged, seeds) {
+  var dist = {}, buckets = [];
+  Object.keys(seeds).forEach(function (id) {
+    var d = seeds[id]; if (!ged.people[id] || d == null) return;
+    if (dist[id] == null || d < dist[id]) { dist[id] = d; (buckets[d] = buckets[d] || []).push(id); }
+  });
+  for (var d = 0; d < buckets.length; d++) {
+    var b = buckets[d]; if (!b) continue;
+    for (var i = 0; i < b.length; i++) {
+      var id = b[i]; if (dist[id] !== d) continue;
+      GF.relatives(ged, id).forEach(function (r) {
+        if (dist[r.id] == null || dist[r.id] > d + 1) { dist[r.id] = d + 1; (buckets[d + 1] = buckets[d + 1] || []).push(r.id); }
+      });
+    }
+  }
+  return dist;
+};
+GF.isoText = function (iso) {
+  var m = (iso || '').match(/^(\d{4})(?:-(\d\d))?(?:-(\d\d))?$/); if (!m) return iso || '';
+  var mo = m[2] ? parseInt(m[2], 10) : 0, d = m[3] ? parseInt(m[3], 10) : 0;
+  return (d && mo ? d + ' ' : '') + (mo ? GF.MONN[mo] + ' ' : '') + m[1];
+};
+/* A GEDCOM date in WikiTree Sourcer's form: "12 Feb 1919", "about 1850", "before 1900".
+   A baptism date stands in for birth, and a burial or cremation date for death, so those become "before". */
+GF.sourcerDate = function (g, kind) {
+  if (!g) return '';
+  var w = GF.wtDate(g);
+  if (!/^\d{4}/.test(w.date)) return g;
+  var q = w.status || (/^(CHR|BAPM|BURI|CREM)$/.test(kind || '') ? 'before' : '');
+  return (q ? q + ' ' : '') + GF.isoText(w.date);
+};
+/* What the GEDCOM Desk page gives WikiTree Sourcer for one person (see the wtagedcom site in Sourcer). */
+GF.sourcerData = function (ged, id) {
+  var p = ged.people[id];
+  function nm(q) { return q ? { given: q.given, surname: q.surname } : null; }
+  var data = {
+    schema: 'gedcom-desk-person/1', gedcomId: id,
+    name: { given: p.given, surname: p.surname, married: p.married.slice(), current: p.sex === 'F' && p.married.length ? p.married[p.married.length - 1] : p.surname },
+    gender: p.sex === 'M' ? 'male' : p.sex === 'F' ? 'female' : '',
+    birth: { date: GF.sourcerDate(p.birth.date, p.birth.kind), place: p.birth.place },
+    death: { date: GF.sourcerDate(p.death.date, p.death.kind), place: p.death.place },
+    spouses: [], familySearchId: p.fsid, sources: p.sources.slice()
+  };
+  var F = p.famc.map(function (f) { return ged.fams[f]; }).filter(Boolean)[0];
+  if (F) {
+    if (ged.people[F.husb]) data.father = nm(ged.people[F.husb]);
+    if (ged.people[F.wife]) data.mother = nm(ged.people[F.wife]);
+  }
+  p.fams.forEach(function (f) {
+    var G = ged.fams[f]; if (!G) return;
+    var sp = ged.people[G.husb === id ? G.wife : G.husb]; if (!sp) return;
+    var s = nm(sp); s.marriageDate = GF.sourcerDate(G.marr.date, 'MARR'); s.marriagePlace = G.marr.place;
+    data.spouses.push(s);
+  });
+  return data;
+};
+GF.fullName = function (p) { return (p.given + ' ' + p.surname).trim() || '(no name)'; };
+/* May be living: no death or burial recorded, and born in the last 100 years. With no birth year,
+   a close relative (parent, spouse, sibling, or child) born in the last 100 years counts instead. */
+GF.LIVING_YEARS = 100;
+GF.mayBeLiving = function (ged, id, nowY) {
+  var p = ged.people[id];
+  if (p.deathFlag || p.death.date) return false;
+  var cut = nowY - GF.LIVING_YEARS, by = GF.year(p.birth.date);
+  if (by) return by > cut;
+  return GF.relatives(ged, id).some(function (r) { var y = GF.year(ged.people[r.id].birth.date); return y && y > cut; });
+};
+GF.build = function (ged, cc7) {
+  var m = GF.match(ged, cc7), list = [], nowY = new Date().getFullYear();
+  var ADD = { father: 'child', mother: 'child', spouse: 'spouse', child: 'parent', sibling: 'sibling' };
+  Object.keys(ged.people).forEach(function (id) {
+    var p = ged.people[id], r = m[id], rels = GF.relatives(ged, id);
+    var anchors = rels.filter(function (x) { return m[x.id] && m[x.id].status === 'match'; }).map(function (x) {
+      var q = ged.people[x.id];
+      return { role: x.role, wtid: m[x.id].wtid, name: GF.fullName(q), addAs: ADD[x.role], url: 'https://www.wikitree.com/wiki/' + encodeURIComponent(m[x.id].wtid) };
+    });
+    var order = { father: 0, mother: 1, spouse: 2, child: 3, sibling: 4 };
+    anchors.sort(function (a, b) { return order[a.role] - order[b.role]; });
+    var bd = GF.wtDate(p.birth.date), dd = GF.wtDate(p.death.date), by = GF.year(p.birth.date);
+    var gp = p.given.split(' '), first = gp[0] || '', middle = gp.slice(1).join(' ');
+    var cur = p.sex === 'F' && p.married.length ? p.married[p.married.length - 1] : p.surname;
+    var living = GF.mayBeLiving(ged, id, nowY) || (r.status !== 'missing' && r.cc7 && !r.cc7['Death date'] && GF.year(r.cc7['Birth date']) > nowY - 100);
+    var gender = p.sex === 'M' ? 'Male' : p.sex === 'F' ? 'Female' : '';
+    var fields = [
+      ['First Name', first], ['Middle Name', middle], ['Last Name at Birth', p.surname], ['Current Last Name', cur],
+      ['Gender', gender], ['Birth Date', bd.date + (bd.status ? ' (' + bd.status + ')' : '')], ['Birth Location', p.birth.place],
+      ['Death Date', dd.date + (dd.status ? ' (' + dd.status + ')' : '')], ['Death Location', p.death.place]
+    ].map(function (f) { return { label: f[0], value: f[1] || '' }; });
+    var he = p.sex === 'F' ? 'She' : p.sex === 'M' ? 'He' : 'They';
+    var bio = '== Biography ==\n' + GF.fullName(p) + (p.birth.date || p.birth.place ? ' was ' + (p.birth.kind === 'BIRT' || !p.birth.kind ? 'born' : 'baptized') + (p.birth.date ? ' ' + (bd.status ? '' : bd.day ? 'on ' : 'in ') + bd.text : '') + (p.birth.place ? ' in ' + p.birth.place : '') : '') + '.';
+    if (p.death.date || p.death.place) bio += ' ' + he + ' ' + (p.death.kind === 'DEAT' ? 'died' : p.death.kind === 'CREM' ? 'was cremated' : 'was buried') + (p.death.date ? ' ' + (dd.status ? '' : dd.day ? 'on ' : 'in ') + dd.text : '') + (p.death.place ? ' in ' + p.death.place : '') + '.';
+    bio += '\n\n== Sources ==\n<references />\n';
+    if (p.sources.length) bio += p.sources.map(function (s) { return '* ' + s; }).join('\n');
+    else bio += '* Source needed: the GEDCOM lists no source for this person.';
+    var copy = fields.filter(function (f) { return f.value; }).map(function (f) { return f.label + ': ' + f.value; }).join('\n');
+    list.push({
+      key: id, name: GF.fullName(p), sur: GF.norm(p.surname), giv: GF.norm(p.given), birthIso: bd.date, deathIso: dd.date, sex: p.sex, birthText: bd.text || '', birthPlace: p.birth.place, deathText: dd.text || '', deathPlace: p.death.place,
+      by: by || 9999, status: r.status, why: r.why || '', wtid: r.wtid, wtUrl: r.wtid ? 'https://www.wikitree.com/wiki/' + encodeURIComponent(r.wtid) : '',
+      anchors: anchors, firstAnchor: anchors[0] || null, living: living, fsid: p.fsid,
+      fsUrl: p.fsid ? 'https://www.familysearch.org/tree/person/details/' + p.fsid : '',
+      fields: fields, bio: bio, copy: copy, sourceCount: p.sources.length, sourcer: GF.sourcerData(ged, id),
+      cc7Degree: r.status === 'match' && r.cc7 && /^\d+$/.test(String(r.cc7['Degree'] || '').trim()) ? parseInt(r.cc7['Degree'], 10) : null
+    });
+  });
+  var rank = { missing: 0, possible: 1, match: 2 };
+  list.sort(function (a, b) { return rank[a.status] - rank[b.status] || (b.anchors.length ? 1 : 0) - (a.anchors.length ? 1 : 0) || a.by - b.by || (a.name < b.name ? -1 : 1); });
+  return list;
+};
+if (typeof module !== 'undefined') module.exports = GF;
+if (typeof window !== 'undefined') window.GF = GF;

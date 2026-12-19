@@ -1,0 +1,148 @@
+/*
+  GEDCOM Desk connector for the shared Google Sheet.
+  Paste all of this into Extensions > Apps Script in the GEDCOM Desk sheet.
+  It adds one tab per work list, plus an Index tab that lists them all.
+*/
+var MAX_ROWS = 5000;
+
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var data = JSON.parse(e.postData.contents);
+    if (data.action === 'update') return updateRow(data);
+    if (data.action === 'delete') return deleteList(data);
+    if (data.action !== 'create') return out({ ok: false, error: 'unknown action' });
+    var headers = data.headers || [];
+    var rows = (data.rows || []).slice(0, MAX_ROWS);
+    if (!headers.length || !rows.length) return out({ ok: false, error: 'the work list is empty' });
+
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var base = String(data.tab || 'Work list').replace(/[\[\]\*\?\/\\:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) || 'Work list';
+    var name = base, n = 2;
+    while (ss.getSheetByName(name)) name = base + ' (' + (n++) + ')';
+
+    var sh = ss.insertSheet(name);
+    var width = headers.length;
+    var clean = rows.map(function (r) {
+      var row = [];
+      for (var i = 0; i < width; i++) {
+        var v = r[i] == null ? '' : r[i];
+        if (typeof v === 'string' && /^[=+\-@]/.test(v)) v = "'" + v; // keep text as text
+        row.push(v);
+      }
+      return row;
+    });
+    sh.getRange(1, 1, 1, width).setValues([headers]).setFontWeight('bold').setBackground('#e8eef6');
+    sh.getRange(2, 1, clean.length, width).setValues(clean);
+    sh.setFrozenRows(1);
+    sh.setFrozenColumns(0);
+
+    var statusCol = headers.indexOf('Work status') + 1;
+    if (statusCol > 0) {
+      var rule = SpreadsheetApp.newDataValidation().requireValueInList(['Open', 'Claimed', 'Created', 'Skip'], true).setAllowInvalid(false).build();
+      sh.getRange(2, statusCol, clean.length, 1).setDataValidation(rule);
+    }
+    ['Fields to paste', 'Biography to paste'].forEach(function (h) {
+      var c = headers.indexOf(h) + 1;
+      if (c > 0) sh.setColumnWidth(c, 320);
+    });
+    sh.getRange(2, 1, clean.length, width).setWrap(true).setVerticalAlignment('top');
+    sh.setColumnWidth(1, 100);
+    sh.setColumnWidth(2, 130);
+    sh.setColumnWidth(3, 140);
+    sh.setColumnWidth(4, 200);
+
+    var url = ss.getUrl() + '#gid=' + sh.getSheetId();
+    var idx = ss.getSheetByName('Index');
+    if (!idx) {
+      idx = ss.insertSheet('Index', 0);
+      idx.getRange(1, 1, 1, 9).setValues([['Created', 'Work list', 'Focus profile', 'Made by', 'People', 'Needs profile', 'Possible matches', 'CC7 file', 'GEDCOM file']]).setFontWeight('bold');
+      idx.setFrozenRows(1);
+    }
+    var when = Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), 'yyyy-MM-dd HH:mm');
+    var safe = function (v) { v = String(v == null ? '' : v); return /^[=+\-@]/.test(v) ? "'" + v : v; };
+    idx.appendRow([when, '', safe(data.focus), safe(data.createdBy), clean.length, data.missing || 0, data.possible || 0, safe(data.csv), safe(data.gedcom)]);
+    var r = idx.getLastRow();
+    idx.getRange(r, 2).setRichTextValue(SpreadsheetApp.newRichTextValue().setText(name).setLinkUrl(url).build());
+
+    return out({ ok: true, tab: name, gid: sh.getSheetId(), url: url, rows: clean.length });
+  } catch (err) {
+    return out({ ok: false, error: String(err && err.message || err) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+var STATUSES = ['Open', 'Claimed', 'Created', 'Skip'];
+
+// Only tabs listed on the Index tab can be opened or changed from GEDCOM Desk.
+function listedSheet(ss, tab) {
+  var idx = ss.getSheetByName('Index');
+  if (!idx || idx.getLastRow() < 2 || !tab) return null;
+  var names = idx.getRange(2, 2, idx.getLastRow() - 1, 1).getDisplayValues().map(function (r) { return r[0]; });
+  return names.indexOf(String(tab)) >= 0 ? ss.getSheetByName(String(tab)) : null;
+}
+
+function openList(tab) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = listedSheet(ss, tab);
+  if (!sh) return out({ ok: false, error: 'that work list is not on the desk' });
+  var last = sh.getLastRow(), width = sh.getLastColumn();
+  if (last < 1 || width < 1) return out({ ok: false, error: 'that work list is empty' });
+  var vals = sh.getRange(1, 1, last, width).getDisplayValues();
+  return out({ ok: true, tab: sh.getName(), headers: vals[0], rows: vals.slice(1) });
+}
+
+function updateRow(data) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = listedSheet(ss, data.tab);
+  if (!sh) return out({ ok: false, error: 'that work list is not on the desk' });
+  if (STATUSES.indexOf(data.status) < 0) return out({ ok: false, error: 'unknown work status' });
+  var width = sh.getLastColumn(), last = sh.getLastRow();
+  var headers = sh.getRange(1, 1, 1, width).getDisplayValues()[0];
+  var cId = headers.indexOf('GEDCOM ID'), cSt = headers.indexOf('Work status'), cBy = headers.indexOf('Claimed by'), cWt = headers.indexOf('New WikiTree ID');
+  if (cId < 0 || cSt < 0 || last < 2) return out({ ok: false, error: 'that work list has no GEDCOM ID or Work status column' });
+  var ids = sh.getRange(2, cId + 1, last - 1, 1).getDisplayValues();
+  var row = -1;
+  for (var i = 0; i < ids.length; i++) if (ids[i][0] === String(data.gedcomId)) { row = i + 2; break; }
+  if (row < 0) return out({ ok: false, error: 'that person is not on the list' });
+  var safe = function (v) { v = String(v == null ? '' : v).slice(0, 200); return /^[=+\-@]/.test(v) ? "'" + v : v; };
+  sh.getRange(row, cSt + 1).setValue(data.status);
+  if (cBy >= 0) sh.getRange(row, cBy + 1).setValue(safe(data.claimedBy));
+  if (cWt >= 0) sh.getRange(row, cWt + 1).setValue(safe(data.newWtid));
+  return out({ ok: true, row: sh.getRange(row, 1, 1, width).getDisplayValues()[0] });
+}
+
+// Deletes a work list's tab and its row on the Index tab. Only tabs listed on Index can be deleted.
+// The spreadsheet's version history (File > Version history) can still bring a deleted tab back.
+function deleteList(data) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = listedSheet(ss, data.tab);
+  if (!sh) return out({ ok: false, error: 'that work list is not on the desk' });
+  var idx = ss.getSheetByName('Index');
+  var names = idx.getRange(2, 2, idx.getLastRow() - 1, 1).getDisplayValues();
+  for (var i = names.length - 1; i >= 0; i--) if (names[i][0] === String(data.tab)) idx.deleteRow(i + 2);
+  ss.deleteSheet(sh);
+  return out({ ok: true });
+}
+
+function doGet(e) {
+  var p = (e && e.parameter) || {};
+  if (p.action === 'open') return openList(p.tab);
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var idx = ss.getSheetByName('Index');
+  var lists = [];
+  if (idx && idx.getLastRow() > 1) {
+    var vals = idx.getRange(2, 1, idx.getLastRow() - 1, 5).getDisplayValues();
+    vals.forEach(function (v) {
+      var sh = ss.getSheetByName(v[1]);
+      if (sh) lists.push({ created: v[0], tab: v[1], focus: v[2], createdBy: v[3], rows: v[4], url: ss.getUrl() + '#gid=' + sh.getSheetId() });
+    });
+  }
+  return out({ ok: true, lists: lists });
+}
+
+function out(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
