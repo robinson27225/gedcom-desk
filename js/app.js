@@ -293,11 +293,11 @@
       el('button', { type: 'button', class: 'btn btn-secondary btn-sm', text: 'Remove it', onclick: function () { setDeath(p.key, null); S.selKey = ''; rebuild(); } })]));
     d.appendChild(wtCheckBox(whoFrom(p.sourcer, p.name),
       $('newWtid') ? function (id) { $('newWtid').value = id; $('newWtid').focus(); } : null));
-    if (p.living && p.status === 'missing') d.appendChild(el('div', { class: 'warn', text: 'No death is recorded and the birth is less than 110 years ago, so this person may be living. Check WikiTree\'s privacy rules before adding them.' }));
+    if (p.living && p.status === 'missing') d.appendChild(el('div', { class: 'warn', text: 'No death is recorded and the birth is less than ' + GF.LIVING_YEARS + ' years ago, so this person may be living. Check WikiTree\'s privacy rules before adding them.' }));
     if (p.status !== 'missing') d.appendChild(el('div', null, [p.status === 'match' ? 'Matches the CC7 profile ' : 'Close to the CC7 profile, so check it first: ', link(p.wtUrl, p.wtid)]));
     if (p.why) d.appendChild(el('div', { class: 'sub', text: p.why }));
     var box = el('div', null, [el('div', { class: 'ct small', text: 'Add from these WikiTree profiles' })]);
-    p.anchors.forEach(function (a) { box.appendChild(el('div', null, ['Open ', link(a.url, a.wtid), ' (' + a.name + ', ' + a.role + ') and use Add ' + a.addAs + '.'])); });
+    p.anchors.forEach(function (a) { box.appendChild(el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' }, [el('span', null, [link(a.url, a.wtid), ' (' + a.name + ', ' + a.role + ')']), addPersonButton(a.wtid, a.addAs, p.sex)])); });
     if (!p.anchors.length) box.appendChild(el('div', { class: 'muted', text: p.status === 'missing' ? 'None of their close relatives are on WikiTree yet. Add a parent, spouse or child first, then come back to this person.' : 'None.' }));
     d.appendChild(box);
     d.appendChild(el('div', { class: 'soft2' }, ['With this person open, click WikiTree Sourcer and choose Save Person Data. Then, on the Add ' + (p.firstAnchor ? p.firstAnchor.addAs : 'Person') + ' page on WikiTree, choose Set Fields from Person Data.']));
@@ -348,6 +348,28 @@
     };
   }
   function placeWords(s) { return GF.norm(s).split(' ').filter(function (w) { return w.length > 3; }); }
+  /* "Add person" button: opens WikiTree's Add page (Special:EditFamily) for the relative on WikiTree,
+     the way the Headstone Photo Tool does, so WikiTree Sourcer's "Set Fields from Person Data" can fill it.
+     EditFamily needs the relative's numeric profile Id, so one click makes one getProfile request
+     (appId GEDCOMDesk). The new tab opens straight away, so the browser doesn't block it. */
+  function editFamilyWho(addAs, sex) {
+    if (addAs === 'parent') return sex === 'F' || sex === 'female' ? 'mother' : sex === 'M' || sex === 'male' ? 'father' : '';
+    return { child: 'child', spouse: 'spouse', sibling: 'sibling' }[addAs] || '';
+  }
+  function addPersonButton(wtid, addAs, sex) {
+    var who = editFamilyWho(addAs, sex);
+    var label = who ? 'Add ' + who + ' of ' + wtid : 'Add person';
+    return el('button', { type: 'button', class: 'btn btn-primary btn-sm', text: label + ' ↗', onclick: function () {
+      var tab = window.open('about:blank', '_blank');
+      var profileUrl = 'https://www.wikitree.com/wiki/' + encodeURIComponent(wtid);
+      wtApi({ action: 'getProfile', key: wtid, fields: 'Id,Name' }).then(function (res) {
+        var pr = res && res[0] && res[0].profile;
+        var url = pr && pr.Id && who ? 'https://www.wikitree.com/index.php?title=Special:EditFamily&u=' + encodeURIComponent(pr.Id) + '&who=' + who : profileUrl;
+        if (tab) tab.location.href = url; else window.open(url, '_blank');
+      }).catch(function () { if (tab) tab.location.href = profileUrl; else window.open(profileUrl, '_blank'); });
+    } });
+  }
+
   function wtCheckBox(who, useId) {
     var box = el('div', { class: 'wtcheck' }, [el('div', { class: 'ct small', text: 'Check WikiTree' })]);
     var out = el('div', { class: 'small', 'aria-live': 'polite' });
@@ -633,7 +655,7 @@
     var st = wStatus(r), by = wc(r, 'Claimed by'), nw = wc(r, 'New WikiTree ID');
     d.appendChild(el('h2', { text: wc(r, 'Name') }));
     d.appendChild(el('div', null, [el('span', { class: 'chip ' + WCHIP[st], text: st === 'Created' ? '✓ Done' : st }), by ? ' ' + (st === 'Open' ? '' : 'by ' + by) : null, nw ? ' as ' : null, nw ? link('https://www.wikitree.com/wiki/' + encodeURIComponent(nw), nw) : null]));
-    if (wc(r, 'May be living') === 'yes') d.appendChild(el('div', { class: 'warn', text: 'No death is recorded and the birth is less than 110 years ago, so this person may be living. Check WikiTree\'s privacy rules before adding them.' }));
+    if (wc(r, 'May be living') === 'yes') d.appendChild(el('div', { class: 'warn', text: 'No death is recorded and the birth is less than ' + GF.LIVING_YEARS + ' years ago, so this person may be living. Check WikiTree\'s privacy rules before adding them.' }));
 
     var box = el('div', { class: 'donebox' }), me = wWho;
     if (st === 'Open') {
@@ -659,7 +681,8 @@
 
     var from = wc(r, 'From profile'), addAs = wc(r, 'Add as');
     var fb = el('div', null, [el('div', { class: 'ct small', text: 'Add from' })]);
-    if (from) fb.appendChild(el('div', null, [addAs === 'check this profile' ? 'Check this profile first: ' : 'Open ', link('https://www.wikitree.com/wiki/' + encodeURIComponent(from), from), addAs && addAs !== 'check this profile' ? ' and use Add ' + addAs.replace(/ of$/, '') + '.' : '']));
+    if (from && addAs && addAs !== 'check this profile') fb.appendChild(el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' }, [link('https://www.wikitree.com/wiki/' + encodeURIComponent(from), from), addPersonButton(from, addAs.replace(/ of$/, ''), sdObj && sdObj.gender)]));
+    else if (from) fb.appendChild(el('div', null, ['Check this profile first: ', link('https://www.wikitree.com/wiki/' + encodeURIComponent(from), from)]));
     else fb.appendChild(el('div', { class: 'muted', text: addAs === 'needs a relative first' ? 'None of their close relatives are on WikiTree yet. Add a parent, spouse or child first.' : 'No profile was named.' }));
     d.appendChild(fb);
     if (sd) d.appendChild(el('div', { class: 'soft2', text: 'With this person open, click WikiTree Sourcer and choose Save Person Data. Then, on the Add page on WikiTree, choose Set Fields from Person Data.' }));

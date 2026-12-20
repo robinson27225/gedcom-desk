@@ -2,6 +2,10 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 1.6.4 (not yet released)
+- An "Add child of Budd-1261" (or father, mother, spouse, sibling) button next to each relative on WikiTree, in file mode and in work lists. Like the Headstone Photo Tool's Add person button, it opens WikiTree's Add page (Special:EditFamily) for that relative in a new tab, ready for WikiTree Sourcer's Set Fields from Person Data. It makes one WikiTree API request (getProfile, appId GEDCOMDesk) to get the relative's profile number.
+- The "may be living" warning now says 100 years, to match the rule.
+
 ## 1.6.3 (not yet released)
 - Search WikiTree now sends the first name, surname, gender, and full birth and death dates (5 years either way), in list mode too, where it used to send only the name. Results with a birth or death year more than 5 years off are left out, and the rest are sorted by how close the dates are and whether the birth and death places share words. A note says how many were left out.
 
