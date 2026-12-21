@@ -2,6 +2,9 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 1.7.0 (not yet released)
+- Pre-1700 people (born before 1700, or died before 1700 with no birth year) are flagged when the GEDCOM gives them no reliable source: either no source at all, so the GEDCOM is the only one, or only family trees and collections built from them (Ancestry trees, FamilySearch Tree, Geni, MyHeritage, the IGI, and the others listed on Help:Reliable_Sources). They get a "Pre-1700: source needed" chip, a tab of their own, a warning on their card with a link to Help:Reliable_Sources, and a line in the Notes column of a new work list.
+
 ## 1.6.4 (not yet released)
 - An "Add child of Budd-1261" (or father, mother, spouse, sibling) button next to each relative on WikiTree, in file mode and in work lists. Like the Headstone Photo Tool's Add person button, it opens WikiTree's Add page (Special:EditFamily) for that relative in a new tab, ready for WikiTree Sourcer's Set Fields from Person Data. It makes one WikiTree API request (getProfile, appId GEDCOMDesk) to get the relative's profile number.
 - The "may be living" warning now says 100 years, to match the rule.

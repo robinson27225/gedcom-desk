@@ -158,6 +158,15 @@
     return el('span', null, [n + (n === 1 ? ' person isn\'t' : ' people aren\'t') + ' shown because they may be living (no death recorded, and born in the last 100 years, or a close relative was). See WikiTree\'s ', link('https://www.wikitree.com/wiki/Help:Living_People', 'help page on living people'), '.']);
   }
 
+  /* Pre-1700 people need a reliable source before they're added (Help:Reliable_Sources). */
+  function pre1700Text(treeOnly) {
+    return treeOnly ? 'Pre-1700: the GEDCOM\'s sources for this person are family trees, which never count as reliable for pre-1700 profiles.'
+      : 'Pre-1700: the GEDCOM lists no source for this person, so the GEDCOM is the only source.';
+  }
+  function pre1700Note(treeOnly) {
+    return el('div', { class: 'warn' }, [pre1700Text(treeOnly) + ' WikiTree requires a reliable source, such as a church or civil record, before a pre-1700 profile is added. See ', link('https://www.wikitree.com/wiki/Help:Reliable_Sources', 'Help:Reliable Sources'), '.']);
+  }
+
   function computeDegrees() {
     var from = cleanWtid($('degFrom').value) || focusId(), seeds = {}, found = false;
     var isFocus = from.toLowerCase() === focusId().toLowerCase();
@@ -182,7 +191,8 @@
     var out = S.list.filter(function (p) {
       if (!inDeg(p)) return false;
       var dn = !!doneOf(p);
-      if (S.filter === 'done') { if (!dn) return false; }
+      if (S.filter === 'pre1700') { if (dn || p.status === 'match' || !(p.srcCheck && p.srcCheck.needsSource)) return false; }
+      else if (S.filter === 'done') { if (!dn) return false; }
       else if (S.filter !== 'all' && (dn || p.status !== S.filter)) return false;
       return !q || (p.name + ' ' + p.birthPlace + ' ' + p.deathPlace + ' ' + p.wtid).toLowerCase().indexOf(q) >= 0;
     });
@@ -210,8 +220,11 @@
     $('nMatch').textContent = counts.match; $('nAll').textContent = S.list.length;
     var ln = $('livingNote'); ln.textContent = ''; ln.hidden = !S.nLiving; if (S.nLiving) { ln.appendChild(livingNote(S.nLiving)); ln.appendChild(hiddenSearch()); }
 
+    var nPre = S.list.filter(function (p) { return inDeg(p) && !doneOf(p) && p.status !== 'match' && p.srcCheck && p.srcCheck.needsSource; }).length;
     var tabs = $('tabs'); tabs.textContent = '';
-    [['missing', 'Needs profile (' + counts.missing + ')'], ['possible', 'Possible matches (' + counts.possible + ')'], ['match', 'On WikiTree (' + counts.match + ')'], ['done', 'Done (' + nDone + ')'], ['all', 'Everyone (' + S.list.filter(inDeg).length + ')']].forEach(function (t) {
+    var tabDefs = [['missing', 'Needs profile (' + counts.missing + ')'], ['possible', 'Possible matches (' + counts.possible + ')'], ['match', 'On WikiTree (' + counts.match + ')'], ['done', 'Done (' + nDone + ')'], ['all', 'Everyone (' + S.list.filter(inDeg).length + ')']];
+    if (nPre) tabDefs.splice(2, 0, ['pre1700', 'Pre-1700, source needed (' + nPre + ')']);
+    tabDefs.forEach(function (t) {
       tabs.appendChild(el('button', { type: 'button', class: 'btn btn-sm tab', 'aria-pressed': S.filter === t[0] ? 'true' : 'false', text: t[1], onclick: function () { S.filter = t[0]; render(); } }));
     });
 
@@ -238,7 +251,8 @@
         el('td', null, [el('div', { text: p.deathText }), el('div', { class: 'sub', text: p.deathPlace || '' })]),
         el('td', null, [el('div', { text: p.status === 'missing' ? (a ? a.addAs + ' of ' + a.wtid : 'no relative on WikiTree yet') : p.wtid })]),
         el('td', { class: 'mono' }, [p.deg == null ? '' : String(p.deg)]),
-        el('td', null, [dn ? el('span', { class: 'chip done', text: '✓ Done' }) : el('span', { class: 'chip ' + p.status, text: LABEL[p.status] }), dn && dn.wtid ? el('div', { class: 'sub', text: dn.wtid }) : null, claimOf(p) ? el('div', { class: 'sub', text: 'Claimed by ' + claimOf(p).by }) : null])
+        el('td', null, [dn ? el('span', { class: 'chip done', text: '✓ Done' }) : el('span', { class: 'chip ' + p.status, text: LABEL[p.status] }),
+          !dn && p.status !== 'match' && p.srcCheck && p.srcCheck.needsSource ? el('div', null, [el('span', { class: 'chip pre1700', text: 'Pre-1700: source needed', title: pre1700Text(p.srcCheck.treeOnly) })]) : null, dn && dn.wtid ? el('div', { class: 'sub', text: dn.wtid }) : null, claimOf(p) ? el('div', { class: 'sub', text: 'Claimed by ' + claimOf(p).by }) : null])
       ]));
     });
     $('shownNote').textContent = rows.length > LIMIT ? 'Showing the first ' + LIMIT + ' of ' + rows.length + '. Search to narrow the list.' : (rows.length ? rows.length + ' shown.' : 'Nobody here.');
@@ -313,6 +327,7 @@
     ta('fields', 'Fields as text', p.copy, 150);
     ta('bio', 'Biography and sources to paste', p.bio, 200);
     d.appendChild(el('div', { class: 'muted', text: p.sourceCount ? p.sourceCount + ' source' + (p.sourceCount > 1 ? 's' : '') + ' came from the GEDCOM. Check each one before saving.' : 'The GEDCOM has no sources for this person, so add at least one before saving.' }));
+    if (p.status !== 'match' && p.srcCheck && p.srcCheck.needsSource) d.appendChild(pre1700Note(p.srcCheck.treeOnly));
   }
 
   /* Check WikiTree for a person: a name search, or one WikiTree ID. Each button press is one
@@ -455,7 +470,7 @@
       var from = p.status === 'missing' ? (a ? a.wtid : '') : p.wtid;
       var addAs = p.status === 'missing' ? (a ? a.addAs + ' of' : 'needs a relative first') : 'check this profile';
       var dn = doneOf(p);
-      return [dn ? 'Created' : 'Open', '', dn ? dn.wtid : '', p.why || '', LABEL[p.status], p.name, p.birthText, p.birthPlace || '', p.deathText, p.deathPlace || '', addAs, from, p.fsid, p.living ? 'yes' : '', p.sourceCount, p.copy, p.bio, p.key, p.deg == null ? '' : p.deg, JSON.stringify(p.sourcer)];
+      return [dn ? 'Created' : 'Open', '', dn ? dn.wtid : '', [p.why || '', p.srcCheck && p.srcCheck.needsSource ? pre1700Text(p.srcCheck.treeOnly) + ' See Help:Reliable_Sources.' : ''].filter(Boolean).join(' '), LABEL[p.status], p.name, p.birthText, p.birthPlace || '', p.deathText, p.deathPlace || '', addAs, from, p.fsid, p.living ? 'yes' : '', p.sourceCount, p.copy, p.bio, p.key, p.deg == null ? '' : p.deg, JSON.stringify(p.sourcer)];
     });
   }
   // Google drops the #gid part when it sends someone through an account chooser,

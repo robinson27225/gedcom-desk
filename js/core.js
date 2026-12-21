@@ -359,6 +359,17 @@ GF.fullName = function (p) { return (p.given + ' ' + p.surname).trim() || '(no n
 /* May be living: no death or burial recorded, and born in the last 100 years. With no birth year,
    a close relative (parent, spouse, sibling, or child) born in the last 100 years counts instead. */
 GF.LIVING_YEARS = 100;
+/* Pre-1700 profiles need reliable sources on WikiTree (Help:Reliable_Sources). Family trees,
+   and collections built from them, never count. These names are from that help page. */
+GF.TREE_SOURCES = /ancestry (family|member|public) trees?|member trees?|family ?search (family )?tree|familysearch tree|ancestral file|pedigree resource file|international genealogical index|\bigi\b|millennium file|family data collection|edmund west|community trees|north america, family histories|one world tree|rootsweb|yates publishing|\bgeni\b|geni\.com|myheritage|geneanet|gedbas|genealogie ?online|genealogics|grandma|nos origines|roglo|stirnet|the ?peerage|wikidata|wikipedia|wikitree|world ?connect|\bgedcom\b|family tree/i;
+GF.PRE1700 = 1700;
+GF.sourceCheck = function (p) {
+  var by = GF.year(p.birth.date), dy = GF.year(p.death.date);
+  var pre = (by && by < GF.PRE1700) || (!by && dy && dy < GF.PRE1700);
+  if (!pre) return { pre1700: false, needsSource: false, treeOnly: false };
+  var reliable = p.sources.filter(function (s) { return !GF.TREE_SOURCES.test(s); });
+  return { pre1700: true, needsSource: !reliable.length, treeOnly: p.sources.length > 0 && !reliable.length };
+};
 GF.mayBeLiving = function (ged, id, nowY) {
   var p = ged.people[id];
   if (p.deathFlag || p.death.date) return false;
@@ -400,6 +411,7 @@ GF.build = function (ged, cc7) {
       anchors: anchors, firstAnchor: anchors[0] || null, living: living, fsid: p.fsid,
       fsUrl: p.fsid ? 'https://www.familysearch.org/tree/person/details/' + p.fsid : '',
       fields: fields, bio: bio, copy: copy, sourceCount: p.sources.length, sourcer: GF.sourcerData(ged, id),
+      srcCheck: GF.sourceCheck(p),
       cc7Degree: r.status === 'match' && r.cc7 && /^\d+$/.test(String(r.cc7['Degree'] || '').trim()) ? parseInt(r.cc7['Degree'], 10) : null
     });
   });
