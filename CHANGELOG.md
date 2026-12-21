@@ -4,6 +4,15 @@ The current version is in the page footer. To release: change VERSION and RELEAS
 
 ## 1.7.0 (not yet released)
 - Pre-1700 people (born before 1700, or died before 1700 with no birth year) are flagged when the GEDCOM gives them no reliable source: either no source at all, so the GEDCOM is the only one, or only family trees and collections built from them (Ancestry trees, FamilySearch Tree, Geni, MyHeritage, the IGI, and the others listed on Help:Reliable_Sources). They get a "Pre-1700: source needed" chip, a tab of their own, a warning on their card with a link to Help:Reliable_Sources, and a line in the Notes column of a new work list.
+- From a review with the wikitree-developer checklist:
+  - Relatives who may be living are named only as "Living" plus surname, with no marriage date or place, in what Sourcer saves, in a new work list, and in the "Add from" list.
+  - People exported with the name "Living" or "Private" count as may be living.
+  - Matching is much faster on big files: each person is only compared with CC7 profiles whose surname is spelled alike, and name comparisons are worked out once.
+  - Three-digit years (such as 850) are read, and "FROM 1850 TO 1860" reads as "from 1850 to 1860".
+  - "Grandmaison" no longer counts as the GRanDMA family tree.
+  - The sheet's script turns any value that starts with =, +, -, or @ into plain text, headers and counts included. The script needs updating (see SETUP.txt).
+  - Done marks are read once per screen instead of once per person.
+  - Screen readers no longer read the whole card each time a person is picked, and grey text on done rows is darker.
 
 ## 1.6.4 (not yet released)
 - An "Add child of Budd-1261" (or father, mother, spouse, sibling) button next to each relative on WikiTree, in file mode and in work lists. Like the Headstone Photo Tool's Add person button, it opens WikiTree's Add page (Special:EditFamily) for that relative in a new tab, ready for WikiTree Sourcer's Set Fields from Person Data. It makes one WikiTree API request (getProfile, appId GEDCOMDesk) to get the relative's profile number.

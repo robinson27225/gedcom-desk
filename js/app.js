@@ -134,13 +134,15 @@
     return box;
   }
   var DONE_KEY = 'gedcomDeskDone';
-  function doneAll() { try { return JSON.parse(localStorage.getItem(DONE_KEY) || '{}') || {}; } catch (e) { return {}; } }
+  var doneCache = null;
+  function doneAll() { if (doneCache) return doneCache; try { doneCache = JSON.parse(localStorage.getItem(DONE_KEY) || '{}') || {}; } catch (e) { doneCache = {}; } return doneCache; }
   function markOf(p) { return doneAll()[S.gedName + '|' + p.key] || null; }
   function doneOf(p) { var m = markOf(p); return m && !m.claimed ? m : null; }
   function claimOf(p) { var m = markOf(p); return m && m.claimed ? m : null; }
   function setDone(p, val) {
     var all = doneAll(), k = S.gedName + '|' + p.key;
     if (val) all[k] = val; else delete all[k];
+    doneCache = all;
     try { localStorage.setItem(DONE_KEY, JSON.stringify(all)); } catch (e) { showError('This browser would not save the done mark.'); }
   }
   function cleanWtid(v) {
@@ -334,7 +336,7 @@
      request to the WikiTree API (public data only, no sign-in). The API answers pages on
      apps.wikitree.com, so this works on the Apps server but not from a copy on your computer. */
   var WT_API = 'https://api.wikitree.com/api.php', WT_APP = 'GEDCOMDesk';
-  var WT_FIELDS = 'Name,FirstName,MiddleName,LastNameAtBirth,LastNameCurrent,BirthDate,DeathDate,BirthLocation,DeathLocation,Privacy';
+  var WT_FIELDS = 'Name,FirstName,MiddleName,LastNameAtBirth,LastNameCurrent,BirthDate,DeathDate,BirthLocation,DeathLocation';
   function wtApi(params) {
     params.appId = WT_APP;
     var q = Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');

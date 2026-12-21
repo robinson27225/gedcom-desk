@@ -13,7 +13,8 @@ function doPost(e) {
     if (data.action === 'update') return updateRow(data);
     if (data.action === 'delete') return deleteList(data);
     if (data.action !== 'create') return out({ ok: false, error: 'unknown action' });
-    var headers = data.headers || [];
+    var safeCell = function (v) { v = String(v == null ? '' : v); return /^\s*[=+\-@]/.test(v) ? "'" + v : v; };
+    var headers = (data.headers || []).slice(0, 40).map(function (h) { return safeCell(h).slice(0, 100); });
     var rows = (data.rows || []).slice(0, MAX_ROWS);
     if (!headers.length || !rows.length) return out({ ok: false, error: 'the work list is empty' });
 
@@ -28,7 +29,7 @@ function doPost(e) {
       var row = [];
       for (var i = 0; i < width; i++) {
         var v = r[i] == null ? '' : r[i];
-        if (typeof v === 'string' && /^[=+\-@]/.test(v)) v = "'" + v; // keep text as text
+        if (typeof v === 'string' && /^\s*[=+\-@]/.test(v)) v = "'" + v; // keep text as text
         row.push(v);
       }
       return row;
@@ -61,8 +62,8 @@ function doPost(e) {
       idx.setFrozenRows(1);
     }
     var when = Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), 'yyyy-MM-dd HH:mm');
-    var safe = function (v) { v = String(v == null ? '' : v); return /^[=+\-@]/.test(v) ? "'" + v : v; };
-    idx.appendRow([when, '', safe(data.focus), safe(data.createdBy), clean.length, data.missing || 0, data.possible || 0, safe(data.csv), safe(data.gedcom)]);
+    var safe = function (v) { v = String(v == null ? '' : v); return /^\s*[=+\-@]/.test(v) ? "'" + v : v; };
+    idx.appendRow([when, '', safe(data.focus), safe(data.createdBy), clean.length, Number(data.missing) || 0, Number(data.possible) || 0, safe(data.csv), safe(data.gedcom)]);
     var r = idx.getLastRow();
     idx.getRange(r, 2).setRichTextValue(SpreadsheetApp.newRichTextValue().setText(name).setLinkUrl(url).build());
 
@@ -107,7 +108,7 @@ function updateRow(data) {
   var row = -1;
   for (var i = 0; i < ids.length; i++) if (ids[i][0] === String(data.gedcomId)) { row = i + 2; break; }
   if (row < 0) return out({ ok: false, error: 'that person is not on the list' });
-  var safe = function (v) { v = String(v == null ? '' : v).slice(0, 200); return /^[=+\-@]/.test(v) ? "'" + v : v; };
+  var safe = function (v) { v = String(v == null ? '' : v).slice(0, 200); return /^\s*[=+\-@]/.test(v) ? "'" + v : v; };
   sh.getRange(row, cSt + 1).setValue(data.status);
   if (cBy >= 0) sh.getRange(row, cBy + 1).setValue(safe(data.claimedBy));
   if (cWt >= 0) sh.getRange(row, cWt + 1).setValue(safe(data.newWtid));
