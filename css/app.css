@@ -101,6 +101,7 @@ h1, h2, h3, h4, h5 { color: var(--wt-dark); }
 .wtcheck { border-top: 1px solid #e1e4dc; padding-top: .5rem; display: flex; flex-direction: column; gap: .25rem; }
 .wtcheck input { max-width: 12rem; }
 .wtres { padding: .25rem 0; border-bottom: 1px solid #eef0ea; }
+.chip.pre1500 { background: #e9e0f5; color: #4a2a7a; margin-top: .25rem; }
 .chip.pre1700 { background: #fff1d6; color: #7a4b00; margin-top: .25rem; }
 
 /* Filter boxes under the column headers (1.7.1) */

@@ -2,6 +2,11 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 2.0.3 (not yet released)
+- A "Pre-1500" badge, in both modes, for anyone born before 1500 (or who died before 1500, with no birth year). WikiTree lets only members with Pre-1500 Certification add or edit these profiles. There is a Pre-1500 tab, a note on the person's card with a link to Help:Pre-1500_Profiles, and a line in the Notes column of a new work list. The badge doesn't depend on sources, and it stays after a match, because editing needs certification too.
+- A pre-1500 person with no reliable source shows "Pre-1500" and "Source needed" side by side.
+- In Compare with WikiTree, years before 1000 are sent to WikiTree with four digits.
+
 ## 2.0.2 (not yet released)
 - Compare with WikiTree skips notes typed into a surname when it searches and compares, so "Duggleby BAPT LITTLE DRIFFIELD" is searched as Duggleby. It looks for BAPT, CHR, BORN, DIED, BUR, MARR, and their longer forms, after the first word of the surname. The name is still shown as it is in the GEDCOM, and the card says which surname is searched.
 - Anyone searched before with a note in the surname goes back to be searched again. Accepted and rejected matches are kept.

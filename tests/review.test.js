@@ -136,3 +136,9 @@ test("notes typed into a surname are left out of searches and comparisons", () =
   assert.equal(RV.searchParams(RV.who(p)).LastName, "Duggleby");
   assert.equal(RV.assess(RV.who(p), prof({ FirstName: "Richard", LastNameAtBirth: "Little", LastNameCurrent: "Little", BirthDate: "1591-00-00" }), RV.family(g, "@I1@")).unlikely, "different surname");
 });
+test("pre-1500 goes by birth, then death, whatever the sources", () => {
+  const pre = (b, d) => GF.isPre1500({ birth: { date: b }, death: { date: d } });
+  assert.deepEqual([pre("1499", ""), pre("ABT 1480", "1550"), pre("", "1498"), pre("850", ""), pre("BEF 1500", ""), pre("3 FEB 1480/81", "")], Array(6).fill(true));
+  assert.deepEqual([pre("1500", ""), pre("ABT 1500", ""), pre("1500", "1499"), pre("", "1510"), pre("", "")], Array(5).fill(false));
+  assert.equal(RV.searchParams({ LastNameAtBirth: "X", surnames: ["X"], BirthDate: "0850" }).BirthDate, "0850");
+});

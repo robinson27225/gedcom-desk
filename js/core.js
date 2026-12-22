@@ -398,6 +398,13 @@ GF.sourceCheck = function (p) {
   var reliable = p.sources.filter(function (s) { return !GF.TREE_SOURCES.test(s); });
   return { pre1700: true, needsSource: !reliable.length, treeOnly: p.sources.length > 0 && !reliable.length };
 };
+/* Adding or editing anyone born before 1500 needs Pre-1500 Certification, whatever the sources
+   (Help:Pre-1500_Profiles). With no birth year, a death before 1500 counts. "Before 1500" counts too. */
+GF.PRE1500 = 1500;
+GF.isPre1500 = function (p) {
+  var b = GF.wtDate(p.birth.date), d = GF.wtDate(p.death.date), w = GF.year(b.date) ? b : d, y = GF.year(w.date);
+  return !!y && (y < GF.PRE1500 || (y === GF.PRE1500 && w.status === 'before'));
+};
 GF.mayBeLiving = function (ged, id, nowY) {
   var p = ged.people[id];
   if (p.deathFlag || p.death.date) return false;
@@ -441,7 +448,7 @@ GF.build = function (ged, cc7) {
       anchors: anchors, firstAnchor: anchors[0] || null, living: living, fsid: p.fsid,
       fsUrl: p.fsid ? 'https://www.familysearch.org/tree/person/details/' + p.fsid : '',
       fields: fields, bio: bio, copy: copy, sourceCount: p.sources.length, sourcer: GF.sourcerData(ged, id),
-      srcCheck: GF.sourceCheck(p),
+      srcCheck: GF.sourceCheck(p), pre1500: GF.isPre1500(p),
       cc7Degree: r.status === 'match' && r.cc7 && /^\d+$/.test(String(r.cc7['Degree'] || '').trim()) ? parseInt(r.cc7['Degree'], 10) : null
     });
   });

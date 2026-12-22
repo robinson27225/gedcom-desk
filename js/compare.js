@@ -208,7 +208,7 @@
   function wtText(p) { var r = C.recs[p.key]; return !r ? '' : r.a ? r.a : r.p.length ? plural(r.p.length, 'possible match', 'possible matches') : ''; }
   var TEXT = {
     name: function (p) { return p.name; }, born: function (p) { return p.birthText + ' ' + (p.birthPlace || ''); },
-    died: function (p) { return p.deathText + ' ' + (p.deathPlace || ''); }, status: function (p) { return LABEL[statusOf(p)] + ' ' + wtText(p) + (needsSource(p) ? ' Pre-1700 source needed' : ''); }
+    died: function (p) { return p.deathText + ' ' + (p.deathPlace || ''); }, status: function (p) { return LABEL[statusOf(p)] + ' ' + wtText(p) + (p.pre1500 ? ' Pre-1500' : '') + (needsSource(p) ? ' Pre-1700 source needed' : ''); }
   };
   var NUM = { born: function (p) { return GF.year(p.birthIso); }, died: function (p) { return GF.year(p.deathIso); } };
   var SORT = {
@@ -219,7 +219,7 @@
     tab = tab || C.filter;
     var q = C.query.toLowerCase().trim();
     var out = C.list.filter(function (p) {
-      if (tab === 'pre1700' ? !needsSource(p) : tab !== 'all' && statusOf(p) !== tab) return false;
+      if (tab === 'pre1500' ? !p.pre1500 : tab === 'pre1700' ? !needsSource(p) : tab !== 'all' && statusOf(p) !== tab) return false;
       if (q && (p.name + ' ' + p.birthPlace + ' ' + p.deathPlace + ' ' + wtText(p)).toLowerCase().indexOf(q) < 0) return false;
       for (var k in C.colf) if (C.colf[k] && TEXT[k] && !UI.colMatch(TEXT[k](p), NUM[k] ? NUM[k](p) : null, C.colf[k])) return false;
       return true;
@@ -248,9 +248,11 @@
 
     var tabs = $('cmpTabs'); tabs.textContent = '';
     var nPre = C.list.filter(needsSource).length;
-    if (!nPre && C.filter === 'pre1700') C.filter = 'all';
+    var nPre15 = C.list.filter(function (p) { return p.pre1500; }).length;
+    if ((!nPre && C.filter === 'pre1700') || (!nPre15 && C.filter === 'pre1500')) C.filter = 'all';
     var defs = [['review', 'To review', n.review], ['unsearched', 'Not searched', n.unsearched], ['matched', 'Matched', n.matched], ['none', 'No match', n.none], ['all', 'Everyone', C.list.length]];
     if (nPre) defs.splice(4, 0, ['pre1700', 'Pre-1700, source needed', nPre]);
+    if (nPre15) defs.splice(4, 0, ['pre1500', 'Pre-1500', nPre15]);
     defs.forEach(function (t) {
       tabs.appendChild(el('button', { type: 'button', class: 'btn btn-sm tab', 'aria-pressed': C.filter === t[0] ? 'true' : 'false', text: t[1] + ' (' + t[2] + ')', onclick: function () { C.filter = t[0]; render(); } }));
     });
@@ -263,7 +265,7 @@
         el('td', null, [el('div', { text: p.birthText }), el('div', { class: 'sub', text: p.birthPlace || '' })]),
         el('td', null, [el('div', { text: p.deathText }), el('div', { class: 'sub', text: p.deathPlace || '' })]),
         el('td', null, [el('span', { class: 'chip ' + s, text: LABEL[s] }),
-          needsSource(p) ? el('div', null, [el('span', { class: 'chip pre1700', text: 'Pre-1700: source needed', title: UI.pre1700Text(p.srcCheck.treeOnly) })]) : null, wtText(p) ? el('div', { class: 'sub', text: wtText(p) }) : null,
+          UI.eraChips(p, needsSource(p)), wtText(p) ? el('div', { class: 'sub', text: wtText(p) }) : null,
           s === 'unsearched' && !searchable(p) ? el('div', { class: 'sub', text: 'no surname to search' }) : null,
           s === 'review' && !r.s ? el('div', { class: 'sub', text: 'from a relative, not searched' }) : null])
       ]));
@@ -393,6 +395,7 @@
     d.appendChild(el('h2', { text: p.name, tabindex: '-1' }));
     d.appendChild(el('div', null, [el('span', { class: 'chip ' + s, text: LABEL[s] }), r.s ? el('span', { class: 'sub', text: ' Searched ' + r.s }) : null]));
     d.appendChild(gedBox(p));
+    if (p.pre1500) d.appendChild(UI.pre1500Note());
     if (needsSource(p)) d.appendChild(UI.pre1700Note(p.srcCheck.treeOnly));
     var dn = UI.deathNote(p, function () { C.sel = ''; }); if (dn) d.appendChild(dn);
     if (C.err) d.appendChild(el('div', { class: 'warn', role: 'alert', text: C.err }));

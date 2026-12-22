@@ -69,7 +69,8 @@ RV.searchParams = function (who, over) {
     var two = function (n) { return ('0' + n).slice(-2); };
     // A baptism or burial ("before 3 Mar 1861") is close to the real date, but "before 1900" may not be
     var exact = d.month && d.day;
-    q[key] = exact ? d.year + '-' + two(d.month) + '-' + two(d.day) : String(d.year);
+    var y = ('000' + d.year).slice(-4);
+    q[key] = exact ? y + '-' + two(d.month) + '-' + two(d.day) : y;
     q.dateSpread = !d.qualifier || (d.qualifier === 'before' && exact) ? 5 : d.qualifier === 'about' ? 10 : 20;
     return true;
   }
