@@ -356,6 +356,25 @@ RV.draft = function (ged, p, target) {
   return out.filter(function (f) { return f[2]; });
 };
 
+/* The address of WikiTree's add-person form for a draft. relId is the relative's numeric Id, or '' for nobody.
+   The WikiTree Browser Extension reads two things from the address (its usability_tweaks folder):
+   - WBEaction=Add moves past the Create, Connect, or Remove page to "Enter basic data". It needs the
+     member's "Replace Add/Remove/Replace links with Add, Remove, Connect links" option.
+   - The form's field names fill in the form. It has no field for the biography or the marriage.
+   Neither saves anything. Without the extension, WikiTree ignores both.
+   "who" stays last, because WikiTree Sourcer reads everything after it as the relationship. */
+RV.URL_FIELDS = ['mFirstName', 'mMiddleName', 'mLastNameAtBirth', 'mLastNameCurrent', 'mGender', 'mBirthDate', 'mStatus_BirthDate', 'mBirthLocation', 'mDeathDate', 'mStatus_DeathDate', 'mDeathLocation', 'mSources'];
+RV.MAX_URL = 4000;
+RV.addUrl = function (draft, relId, who) {
+  var url = relId ? 'https://www.wikitree.com/index.php?title=Special:EditFamily&u=' + encodeURIComponent(relId) + '&appId=GEDCOMDesk&WBEaction=Add' : 'https://www.wikitree.com/wiki/Special:EditFamily?appId=GEDCOMDesk';
+  draft.forEach(function (f) {
+    var add = '&' + f[0] + '=' + encodeURIComponent(f[2]);
+    // Very long sources are left for copying, so the address stays short enough for WikiTree to accept
+    if (RV.URL_FIELDS.indexOf(f[0]) >= 0 && url.length + add.length < RV.MAX_URL) url += add;
+  });
+  return url + (relId ? '&who=' + who : '');
+};
+
 /* Read a searchPerson answer. Private and possibly living people are counted, never kept. */
 RV.readSearch = function (res) {
   var r = (res && res[0]) || {};

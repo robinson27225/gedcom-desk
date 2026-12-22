@@ -2,6 +2,11 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 2.1.2 (not yet released)
+- Add works with the WikiTree Browser Extension. With its "Replace Add/Remove/Replace links with Add, Remove, Connect links" option on, Add goes straight to "Enter basic data". Its preview version (2.21.6.1 on 2026-12-22, not yet the standard version) also fills in names, dates, places, sex, and sources. The biography and marriage still need copying from the draft.
+- The card explains which extension options to turn on.
+- WikiTree Sourcer can read the relationship from the page again. In 2.1.0 and 2.1.1 the extra text at the end of the address got in its way.
+
 ## 2.1.1 (not yet released)
 - "Ready to create" now means the person can be added through a matched relative. Others say why not: "Reviewed, no relative matched", "Reviewed, no dates", or "Reviewed, needs certification". There is a "No relative matched" tab.
 - Add without a relative opens WikiTree's own page for a new person, so a family with nobody on WikiTree can be started. When someone further out in the GEDCOM is matched, the card names them and who to add first, so the family stays connected.

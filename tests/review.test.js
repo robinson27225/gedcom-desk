@@ -187,3 +187,9 @@ test("the nearest matched person, and who to add first", () => {
   assert.deepEqual([RV.formDate("~1915"), RV.formDate("~ 1915").status], [{ date: "1915", status: "guess" }, "guess"]);
   assert.equal(RV.searchParams({ LastNameAtBirth: "X", surnames: ["X"], BirthDate: "~1915" }).BirthDate, "1915");
 });
+test("the add-person address skips to the form, fills it, and stays readable to Sourcer", () => {
+  const u = new URL(RV.addUrl([["mFirstName", "", "Ann & Co"], ["mBioWithoutSources", "", "b"], ["wpSummary", "", "s"], ["mSources", "", "x".repeat(5000)], ["mGender", "", "Female"]], 20, "child"));
+  assert.deepEqual([u.pathname, u.searchParams.get("title"), u.searchParams.get("u"), u.searchParams.get("WBEaction"), u.searchParams.get("mFirstName"), u.searchParams.get("mGender")], ["/index.php", "Special:EditFamily", "20", "Add", "Ann & Co", "Female"]);
+  assert.match(u.href, /&who=child$/); assert.equal(/mBio|wpSummary|mSources|action=save/.test(u.href), false);
+  assert.equal(RV.addUrl([], "", null), "https://www.wikitree.com/wiki/Special:EditFamily?appId=GEDCOMDesk");
+});

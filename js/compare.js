@@ -411,19 +411,19 @@
         if (RV.isPrivate(pr)) throw plain('WikiTree didn\'t return ' + t.id + ', so there is nobody to add them to. The profile may be private now.');
         if ((t.who === 'father' || t.who === 'mother') && has !== 0 && has !== '0' && has !== undefined) throw plain(t.id + ' already has a ' + t.who + ' on WikiTree, or a private one. Open ' + t.id + ' and check them before adding anyone.');
         if (C.ged !== ged || tab.closed) return;
-        postDraft(p, t, name, 'https://www.wikitree.com/index.php?title=Special:EditFamily&u=' + encodeURIComponent(pr.Id) + '&who=' + t.who + '&appId=GEDCOMDesk');
+        postDraft(p, t, name, pr.Id);
       }).catch(function (err) { try { tab.close(); } catch (e) {} throw err; });
     });
   }
-  function postDraft(p, t, target, action) {
-    var f = el('form', { method: 'POST', target: target, action: action }); f.hidden = true;
-    RV.draft(C.ged, p, t).forEach(function (x) { var i = el('textarea', { name: x[0] }); i.value = x[2]; f.appendChild(i); });
+  function postDraft(p, t, target, relId) {
+    var draft = RV.draft(C.ged, p, t), f = el('form', { method: 'POST', target: target, action: RV.addUrl(draft, relId, t && t.who) }); f.hidden = true;
+    draft.forEach(function (x) { var i = el('textarea', { name: x[0] }); i.value = x[2]; f.appendChild(i); });
     document.body.appendChild(f); f.submit(); f.remove();
     C.sent[p.key] = true; C.open[p.key + '|draft'] = true;
   }
   /* Someone with no matched relative. With no "u" or "who", Special:EditFamily is WikiTree's own page for
      adding a new person: its Add menu links there. No API request is needed. */
-  function addAlone(p) { C.err = ''; postDraft(p, null, '_blank', 'https://www.wikitree.com/wiki/Special:EditFamily?appId=GEDCOMDesk'); render(); }
+  function addAlone(p) { C.err = ''; postDraft(p, null, '_blank', ''); render(); }
   function recordNew(p, id) {
     oneRequest(p, function () {
       return profileById(id).then(function (pr) {
@@ -472,7 +472,10 @@
       var b = btn('Add as ' + t.who + ' of ' + t.id + ' ↗', i ? 'btn-secondary' : 'btn-primary', function () { sendDraft(p, t); }, 'Add as ' + t.who + ' of ' + t.name + ', ' + t.id + ', in a new tab');
       b.disabled = C.busy; return b;
     })));
-    box.appendChild(el('div', { class: 'sub', text: 'This opens WikiTree\'s add-person form in a new tab. WikiTree doesn\'t fill the form in from the draft yet, so copy the fields from below. Nothing is saved until you save it on WikiTree.' }));
+    box.appendChild(el('div', { class: 'sub', text: 'This opens WikiTree\'s add-person form in a new tab. Nothing is saved until you save it on WikiTree.' }));
+    box.appendChild(fold('wbehelp', 'sub', ['The form opens empty, or on the wrong page?'], function () {
+      return [el('div', { text: 'The WikiTree Browser Extension can help, in its options under Usability Tweaks. To go straight to Enter basic data, turn on "Replace Add/Remove/Replace links with Add, Remove, Connect links". To fill in the form, turn on "Fill in the form from the page\'s address". That one is new, so if it isn\'t listed, your version doesn\'t have it yet. Without the extension, choose Create and Continue, then copy from the draft. Always copy the biography and any marriage from the draft.' })];
+    }));
     box.appendChild(fold(p.key + '|draft', '', ['See the draft'], function () {
       return RV.draft(C.ged, p, to[0] || null).filter(function (x) { return x[1]; }).map(function (x) {
         if (x[0] !== 'mBioWithoutSources' && x[0] !== 'mSources') return el('div', { class: 'famline' }, [el('strong', { text: x[1] + ': ' }), x[0].indexOf('mStatus') === 0 ? { guess: 'uncertain', before: 'before this date', after: 'after this date' }[x[2]] : x[2]]);
