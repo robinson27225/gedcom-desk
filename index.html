@@ -30,8 +30,8 @@
     <section class="row g-3 mb-3">
       <div class="col-lg-5">
         <div class="form-group-box h-100">
-          <label for="cmpGed" class="form-label">GEDCOM file (.ged)</label>
-          <input id="cmpGed" class="form-control" type="file" accept=".ged,.gedcom,text/plain">
+          <label for="cmpGed" class="form-label">GEDCOM file (.ged or .gdz)</label>
+          <input id="cmpGed" class="form-control" type="file" accept=".ged,.gedcom,.gdz,text/plain">
           <div class="form-text">The family's own export from their tree program. No CC7 file is needed.</div>
           <div id="cmpGedStatus" class="file-status mt-2">No file yet</div>
         </div>
@@ -59,6 +59,13 @@
           <span id="cmpProgress" role="status"></span>
         </div>
         <div id="cmpReq" class="form-text"></div>
+        <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
+          <button id="cmpExport" type="button" class="btn btn-secondary btn-sm">Export progress</button>
+          <button id="cmpLoad" type="button" class="btn btn-secondary btn-sm">Load progress</button>
+          <input id="cmpLoadFile" type="file" accept=".json,application/json" aria-label="Progress file" hidden>
+          <span class="form-text mt-0">Keep a copy of your decisions, or carry on in another browser with the same GEDCOM.</span>
+        </div>
+        <div id="cmpFileNote" class="form-text" role="status"></div>
       </section>
       <div id="cmpLiving" class="small text-secondary mb-2" hidden></div>
       <div class="toolbar">
@@ -133,8 +140,8 @@
     </div>
     <div class="col-lg-4">
       <div class="form-group-box h-100">
-        <label for="gedfile" class="form-label">2. GEDCOM file (.ged)</label>
-        <input id="gedfile" class="form-control" type="file" accept=".ged,.gedcom,text/plain">
+        <label for="gedfile" class="form-label">2. GEDCOM file (.ged or .gdz)</label>
+        <input id="gedfile" class="form-control" type="file" accept=".ged,.gedcom,.gdz,text/plain">
         <div class="form-text">The family's own export from their tree program.</div>
         <div id="gedStatus" class="file-status mt-2">No file yet</div>
       </div>

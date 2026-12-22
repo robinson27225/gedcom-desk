@@ -5,7 +5,7 @@ var RV = {};
 if (typeof module !== 'undefined') { var GF = require('./core.js'), WBE = require('./wbe-match.js'); }
 
 /* Fields asked for from the WikiTree API. All are listed in the API's getProfile.md. */
-RV.FIELDS = 'Id,Name,FirstName,MiddleName,RealName,LastNameAtBirth,LastNameCurrent,Gender,BirthDate,DeathDate,BirthDateDecade,DeathDateDecade,BirthLocation,DeathLocation,IsLiving,DataStatus,Father,Mother';
+RV.FIELDS = 'Id,Name,FirstName,MiddleName,RealName,LastNameAtBirth,LastNameCurrent,Gender,BirthDate,DeathDate,BirthDateDecade,DeathDateDecade,BirthLocation,DeathLocation,IsLiving,Privacy,DataStatus,Father,Mother';
 RV.DETAIL_FIELDS = RV.FIELDS + ',Spouses,Bio,Templates,Connected';
 RV.SEARCH_LIMIT = 50;
 
@@ -215,14 +215,109 @@ RV.assess = function (who, pr, gfam, wfam) {
    One record for each GEDCOM person, holding WikiTree IDs and any sources the member typed (t), never names or dates:
    m mark, a accepted ID, r rejected IDs, p IDs still to review, s date searched,
    v private results, l results that may be living, x more results than were loaded,
+   c how many of those the member has checked on WikiTree, o 1 when nobody living could be this person,
    n 1 when searched without a note that was in the surname,
+   i date the WikiTree ID in the GEDCOM was checked, g the ID when that check made the match,
+   q how many of the GEDCOM's WikiTree IDs are private profiles, k how many may be living people,
    h where a family suggestion came from { ID: [role, relative's accepted ID] } */
 RV.newRec = function (mark) { return { m: mark, a: '', r: [], p: [], s: '', v: 0, l: 0, x: 0, h: {} }; };
 RV.status = function (rec) {
   if (!rec) return 'unsearched';
   if (rec.a) return 'matched';
   if (rec.p.length) return 'review';
-  return rec.s ? 'none' : 'unsearched';
+  return !rec.s ? 'unsearched' : RV.hidden(rec) ? 'review' : 'none';
+};
+/* Results the search found but the app can't show: private, possibly living, or past the first 50. One of
+   them could be this person, so they hold back "No match" until the member says they checked. Results that
+   may be living don't count when the person was born or died too long ago to be one of them. */
+RV.found = function (rec) { return (rec.v || 0) + (rec.x || 0) + (rec.o ? 0 : rec.l || 0); };
+RV.hidden = function (rec) { return Math.max(0, RV.found(rec) - (rec.c || 0)); };
+RV.longAgo = function (p) {
+  var now = new Date().getFullYear(), by = GF.year(p.birthIso), dy = GF.year(p.deathIso);
+  return by ? by <= now - 120 : !!dy && dy <= now - GF.LIVING_YEARS;
+};
+/* Keep what a search found. narrowed: a search the member typed, which can't rule out private or living
+   results from before, but can bring the rest under the limit. */
+RV.noteSearch = function (rec, out, longAgo, narrowed) {
+  var was = [rec.v, rec.l, rec.x].join();
+  rec.v = Math.max(out.priv, (narrowed ? rec.v : rec.q) || 0);
+  rec.l = Math.max(out.living, (narrowed ? rec.l : rec.k) || 0);
+  rec.x = out.more; rec.o = longAgo ? 1 : 0;
+  if ([rec.v, rec.l, rec.x].join() !== was) rec.c = 0;
+};
+
+/* A profile only some members can see. The API's README says "Only public profiles can be viewed through the
+   API unless you authenticate", and getProfile.md that Privacy is 50 or more for public ones. */
+RV.isRestricted = function (pr) { return !!pr && pr.Privacy !== undefined && pr.Privacy !== null && pr.Privacy !== '' && Number(pr.Privacy) < 50; };
+/* A copy of a record that is safe to save or export: IDs of private profiles are left out. A match, or an
+   ID still to review, goes back to being a private result to check. A rejected one stays checked. */
+RV.forSaving = function (rec, restricted) {
+  var out = JSON.parse(JSON.stringify(rec)), ok = function (id) { return !restricted(id); };
+  if (out.a && !ok(out.a)) { out.a = ''; out.v = (out.v || 0) + 1; }
+  if (out.g && !ok(out.g)) { delete out.g; delete out.i; }
+  out.p = rec.p.filter(ok); out.v = (out.v || 0) + rec.p.length - out.p.length;
+  out.r = rec.r.filter(ok); out.v += rec.r.length - out.r.length; out.c = (out.c || 0) + rec.r.length - out.r.length;
+  Object.keys(out.h || {}).forEach(function (id) { if (!ok(id) || !ok(out.h[id][1])) delete out.h[id]; });
+  return out;
+};
+RV.isEmpty = function (r) { return !(r.a || r.r.length || r.p.length || r.s || r.i || (r.t && r.t.length)); };
+
+/* Does the profile a GEDCOM's WikiTree ID leads to look like the person? Names must be alike, and birth and
+   death years within 5 where both have them. */
+RV.idAgrees = function (p, pr) {
+  var who = RV.who(p), sex = String(pr.Gender || '').toLowerCase();
+  if (who.gender && sex && who.gender !== sex) return false;
+  return RV.sameRelative({ living: false, given: who.FirstName, surnames: who.surnames, by: GF.year(p.birthIso), dy: GF.year(p.deathIso) }, pr);
+};
+
+/* ---------- Progress files ----------
+   A file a member saves and loads again, here or in another browser. It holds the saved records and any
+   death dates the member added, by GEDCOM ID. No names, except in sources the member typed. */
+RV.PROGRESS = 'gedcom-desk-progress';
+RV.progressFile = function (name, recs, deaths, version, today) {
+  return JSON.stringify({ file: RV.PROGRESS, format: 1, version: version, gedcom: name, saved: today, people: recs, deaths: deaths }, null, 1);
+};
+/* Read one back. Anything that isn't in the expected form is left out, because the file can come from anyone. */
+RV.readProgress = function (text) {
+  var d; try { d = JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch (e) { d = null; }
+  if (!d || d.file !== RV.PROGRESS || !d.people || typeof d.people !== 'object') throw new Error('That isn\'t a GEDCOM Desk progress file.');
+  if (d.format !== 1) throw new Error('That progress file was made by a newer version of GEDCOM Desk.');
+  var str = function (v, max) { return typeof v === 'string' ? v.slice(0, max) : ''; };
+  var id = function (v) { return typeof v === 'string' && GF.WTID.test(v) ? v : ''; };
+  var ids = function (v) { return (Array.isArray(v) ? v : []).map(id).filter(function (x, i, a) { return x && a.indexOf(x) === i; }); };
+  var num = function (v) { return Math.max(0, Math.min(1e6, Math.floor(Number(v)) || 0)); };
+  var day = function (v) { return typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) ? v : ''; };
+  var out = { gedcom: str(d.gedcom, 300), people: {}, deaths: {} };
+  Object.keys(d.people).forEach(function (k) {
+    var x = d.people[k]; if (!x || typeof x !== 'object') return;
+    var r = RV.newRec(str(x.m, 20));
+    r.a = id(x.a); r.r = without(ids(x.r), r.a); r.p = ids(x.p).filter(function (i) { return i !== r.a && r.r.indexOf(i) < 0; });
+    r.s = day(x.s); r.v = num(x.v); r.l = num(x.l); r.x = num(x.x); r.c = num(x.c);
+    if (x.o) r.o = 1; if (x.n) r.n = 1; if (day(x.i)) r.i = x.i; if (num(x.q)) r.q = num(x.q); if (num(x.k)) r.k = num(x.k); if (r.a && x.g === r.a) r.g = r.a;
+    var t = (Array.isArray(x.t) ? x.t : []).map(function (s) { return RV.cleanSource(str(s, 5000)); }).filter(Boolean).slice(0, 100); if (t.length) r.t = t;
+    Object.keys(x.h || {}).forEach(function (i) { var h = x.h[i]; if (id(i) && Array.isArray(h) && RV.ROLES.indexOf(h[0]) >= 0 && id(h[1])) r.h[i] = [h[0], h[1]]; });
+    out.people[k] = r;
+  });
+  Object.keys(d.deaths && typeof d.deaths === 'object' ? d.deaths : {}).forEach(function (k) {
+    var x = d.deaths[k]; if (x && /\d{4}/.test(str(x.date, 60))) out.deaths[k] = { m: str(x.m, 20), date: str(x.date, 60), place: str(x.place, 200), at: day(x.at) };
+  });
+  return out;
+};
+/* Two records for the same person. Decisions already here win. Where the file accepted someone rejected
+   here, or accepted someone else, that ID goes to review, so neither decision is lost silently. */
+RV.merge = function (mine, theirs) {
+  if (!mine || RV.isEmpty(mine)) return JSON.parse(JSON.stringify(theirs));
+  var r = JSON.parse(JSON.stringify(mine)), clash = theirs.a && theirs.a !== mine.a && (mine.a || mine.r.indexOf(theirs.a) >= 0) ? theirs.a : '';
+  r.a = mine.a || (clash ? '' : theirs.a);
+  if (!mine.a && r.a && theirs.g === r.a) r.g = r.a;
+  var all = function (k) { return mine[k].concat(theirs[k]).filter(function (x, i, a) { return a.indexOf(x) === i; }); };
+  r.r = all('r').filter(function (x) { return x !== r.a && x !== clash; });
+  r.p = all('p').concat(clash || []).filter(function (x, i, a) { return x !== r.a && r.r.indexOf(x) < 0 && a.indexOf(x) === i; });
+  if (!mine.s) ['s', 'v', 'l', 'x', 'c', 'o', 'n'].forEach(function (k) { if (theirs[k] !== undefined) r[k] = theirs[k]; });
+  if (theirs.i && !r.i) { r.i = theirs.i; if (theirs.q) r.q = theirs.q; if (theirs.k) r.k = theirs.k; }
+  r.h = Object.assign({}, theirs.h, mine.h);
+  var t = (mine.t || []).concat(theirs.t || []).filter(function (x, i, a) { return a.indexOf(x) === i; }); if (t.length) r.t = t;
+  return r;
 };
 function without(list, id) { return list.filter(function (x) { return x !== id; }); }
 RV.addCandidate = function (rec, id, from) {
@@ -387,7 +482,7 @@ RV.draft = function (ged, p, target, added) {
     ['mFirstName', 'First name', given[0]], ['mMiddleName', 'Middle name', given.slice(1).join(' ')],
     ['mLastNameAtBirth', 'Last name at birth', last], ['mLastNameCurrent', 'Current last name', (p.sex === 'F' && wed[wed.length - 1]) || last],
     ['mGender', 'Sex', p.sex === 'M' ? 'Male' : p.sex === 'F' ? 'Female' : ''],
-    ['mBirthDate', 'Birth date', b.date], ['mStatus_BirthDate', 'Birth date is', b.status], ['mBirthLocation', 'Birth place', s.birth.place],
+    ['mBirthDate', 'Birth date', b.date], ['mStatus_BirthDate', 'Birth date is', b.status], ['mBirthLocation', p.bapPlace ? 'Birth place (this is the baptism place)' : 'Birth place', s.birth.place],
     ['mDeathDate', 'Death date', d.date], ['mStatus_DeathDate', 'Death date is', d.status], ['mDeathLocation', 'Death place', s.death.place]
   ];
   if (target && target.who === 'spouse') {

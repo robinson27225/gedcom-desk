@@ -222,3 +222,54 @@ test("a source the member adds goes in the text and takes off {{Unsourced}} by t
   assert.equal(ends(t), "\n* Ancestry Family Trees\n* Parish register, https://www.familysearch.org/ark:/61903/1:1:ABCD");
   assert.deepEqual([" * A\n  b ", '<ref name="x">C</ref>', "<ref>A</ref> <ref>B</ref>", " "].map(RV.cleanSource), ["A b", "C", "<ref>A</ref> <ref>B</ref>", ""]);
 });
+
+/* ---------- 2.5.0 ---------- */
+const recOf = (o) => ({ ...RV.newRec("m"), s: "2026-12-22", ...o });
+test("hidden results hold a person at review until the member has checked them", () => {
+  assert.equal(RV.status(recOf({})), "none");
+  for (const o of [{ v: 1 }, { l: 1 }, { x: 3 }]) assert.equal(RV.status(recOf(o)), "review");
+  assert.equal(RV.status(recOf({ v: 2, x: 3, c: 5 })), "none");
+  assert.equal(RV.status(recOf({ l: 4, o: 1 })), "none", "nobody living can be someone from long ago");
+  assert.equal(RV.status(recOf({ v: 1, a: "Schmidt-9" })), "matched");
+  const fam = RV.family(ged, "@I1@");
+  assert.equal(RV.gate(fam, () => RV.status(recOf({ v: 1 })), () => true).ready, false);
+});
+test("a new search asks again, and a typed search can't clear private results", () => {
+  const r = recOf({ v: 2, c: 2 });
+  RV.noteSearch(r, { priv: 0, living: 0, more: 0 }, false, true); assert.equal(r.v, 2); assert.equal(r.c, 2);
+  RV.noteSearch(r, { priv: 2, living: 0, more: 9 }, false, false); assert.equal(RV.hidden(r), 11);
+  const q = recOf({ q: 1 }); RV.noteSearch(q, { priv: 0, living: 0, more: 0 }, false, false); assert.equal(q.v, 1);
+});
+test("private profiles are never saved", () => {
+  const priv = (id) => id === "Secret-1";
+  const a = RV.forSaving(recOf({ a: "Secret-1", g: "Secret-1", i: "2026-12-22" }), priv);
+  assert.equal(JSON.stringify(a).includes("Secret"), false); assert.equal(RV.status(a), "review");
+  const b = RV.forSaving(recOf({ r: ["Secret-1", "Open-2"] }), priv);
+  assert.deepEqual(b.r, ["Open-2"]); assert.equal(RV.status(b), "none");
+  const c = RV.forSaving(recOf({ p: ["Open-3"], h: { "Open-3": ["father", "Secret-1"] } }), priv);
+  assert.deepEqual(c.p, ["Open-3"]); assert.equal(JSON.stringify(c).includes("Secret"), false);
+  assert.equal(RV.isRestricted({ Privacy: 20 }), true); assert.equal(RV.isRestricted({ Privacy: "50" }), false); assert.equal(RV.isRestricted({}), false);
+});
+test("a WikiTree ID in the GEDCOM only matches when the profile looks the same", () => {
+  const p = P("@I1@");
+  assert.equal(RV.idAgrees(p, prof({})), true);
+  assert.equal(RV.idAgrees(p, prof({ BirthDate: "1870-00-00" })), false);
+  assert.equal(RV.idAgrees(p, prof({ FirstName: "Wilhelm" })), false);
+  assert.equal(RV.idAgrees(p, prof({ Gender: "Female" })), false);
+});
+test("a progress file comes back the same, and bad values are dropped", () => {
+  const recs = { "@I1@": recOf({ a: "Schmidt-9", c: 0, r: ["Smith-2"], t: ["Church book"], h: { "Schmidt-9": ["father", "Schmidt-8"] } }) };
+  const d = RV.readProgress(RV.progressFile("f.ged", recs, { "@I4@": { m: "x", date: "1999", place: "", at: "2026-12-22" } }, "2.5.0", "2026-12-22"));
+  assert.deepEqual(d.people["@I1@"], recs["@I1@"]); assert.equal(d.deaths["@I4@"].date, "1999");
+  const bad = RV.readProgress(JSON.stringify({ file: RV.PROGRESS, format: 1, people: { a: { m: 1, a: "<b>-1", r: ["ok-1", "javascript:x-1", 5], p: "no", v: -4, h: { "Ok-1": ["boss", "X-1"] }, s: "soon" }, b: null } }));
+  assert.deepEqual(bad.people.a, { ...RV.newRec(""), c: 0, r: ["ok-1"] }); assert.equal("b" in bad.people, false);
+  assert.throws(() => RV.readProgress("{}"), /isn't a GEDCOM Desk/); assert.throws(() => RV.readProgress(JSON.stringify({ file: RV.PROGRESS, format: 2, people: {} })), /newer version/);
+});
+test("loading progress keeps the decisions already here", () => {
+  const mine = recOf({ a: "A-1", r: ["B-1"], t: ["one"] }), theirs = recOf({ a: "C-1", r: ["A-1", "D-1"], p: ["B-1", "E-1"], t: ["one", "two"] });
+  const m = RV.merge(mine, theirs);
+  assert.equal(m.a, "A-1"); assert.deepEqual(m.r, ["B-1", "D-1"]); assert.deepEqual(m.p.sort(), ["C-1", "E-1"]); assert.deepEqual(m.t, ["one", "two"]);
+  const n = RV.merge(recOf({ r: ["C-1"] }), recOf({ a: "C-1" }));
+  assert.equal(n.a, ""); assert.deepEqual(n.r, []); assert.deepEqual(n.p, ["C-1"]);
+  assert.equal(RV.merge(null, theirs).a, "C-1"); assert.equal(RV.merge(RV.newRec("m"), theirs).a, "C-1");
+});

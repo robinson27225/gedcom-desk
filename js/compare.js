@@ -2,13 +2,16 @@
    reject each possible match. The rules are in review.js; shared page helpers come from app.js.
 
    Requests to the WikiTree API, all made after a click:
-   - Search: one searchPerson request a person, SEARCH_BATCH people a click, one at a time.
+   - Search: one searchPerson request a person, SEARCH_BATCH people a click, one at a time. When any of them
+     has a WikiTree ID in the GEDCOM, one getPeople request first checks those IDs together. Anyone it
+     matches isn't searched.
    - Opening a person with possible matches: up to 3 getPeople requests (profiles, sources, family).
    - Check a WikiTree ID, or give the ID of someone just added: one getPeople request, then the same as
      opening the person.
    - Add: one getPeople request for the relative, or none when adding someone without a relative. The draft then goes to WikiTree's add-person form in a new
      tab, where the member reviews and saves it. Nothing here saves to WikiTree.
-   Signing in is in member.js. */
+   Signing in is in member.js. While signed in, these requests carry the sign-in, so private profiles the
+   member can see are included. Their IDs are kept only until the page closes (RV.forSaving). */
 (function () {
   var UI = window.GDUI, GDM = window.GDM, el = UI.el, link = UI.link, CFG = window.DESK_CONFIG || {};
   var $ = function (id) { return document.getElementById(id); };
@@ -16,7 +19,7 @@
   var KEY = 'gedcomDeskReview';
   var C = { ged: null, name: '', all: [], list: [], byKey: {}, fam: {}, recs: {}, filter: 'all', query: '', sel: '', sorts: [], colf: {}, busy: false, stop: false, reqs: 0, open: {}, sent: {}, msg: '', err: '', dropped: 0 };
   // WikiTree profiles loaded on this page, by WikiTree ID. Never saved.
-  var P = {}, FAM = {}, HAS_BIO = {}, GONE = {}, LOADING = {};
+  var P = {}, FAM = {}, HAS_BIO = {}, GONE = {}, LOADING = {}, PRIV = {}, lastUser = null;
   var LABEL = { unsearched: 'Not searched', review: 'To review', matched: 'Matched', none: 'No match' };
   var RANK = { review: 0, unsearched: 1, matched: 2, none: 3 };
   function wtUrl(id) { return 'https://www.wikitree.com/wiki/' + encodeURIComponent(id); }
@@ -24,10 +27,18 @@
 
   /* ---------- Saved decisions (WikiTree IDs and the sources a member typed, in this browser) ---------- */
   function readAll() { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { return {}; } }
+  function restricted(id) { return !!PRIV[id]; }
+  // Remember a profile for this page, and whether it is private
+  function hold(pr) { if (RV.isRestricted(pr)) PRIV[pr.Name] = true; P[pr.Name] = pr; }
+  // What may be saved or exported: no IDs of private profiles
+  function kept() {
+    var keep = {};
+    Object.keys(C.recs).forEach(function (k) { var r = RV.forSaving(C.recs[k], restricted); if (!RV.isEmpty(r)) keep[k] = r; });
+    return keep;
+  }
   function save() {
-    var all = readAll(), keep = {};
-    Object.keys(C.recs).forEach(function (k) { var r = C.recs[k]; if (r.a || r.r.length || r.p.length || r.s || (r.t && r.t.length)) keep[k] = r; });
-    all[C.name] = keep;
+    var all = readAll();
+    all[C.name] = kept();
     try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (e) { UI.showError('This browser would not save your decisions, so they will be lost when you close the page.'); }
   }
   function rec(p) { return C.recs[p.key] || (C.recs[p.key] = RV.newRec(RV.mark(p))); }
@@ -55,7 +66,7 @@
     C.list = C.all.filter(function (p) { return !p.living; });
     C.byKey = {}; C.fam = {}; C.list.forEach(function (p) { C.byKey[p.key] = p; });
     if (changed) {
-      C.stop = true; C.sel = ''; C.filter = 'all'; C.query = ''; $('cmpQ').value = ''; C.open = {}; C.sent = {}; C.msg = ''; C.recs = {}; C.dropped = 0;
+      progressNote(''); C.stop = true; C.sel = ''; C.filter = 'all'; C.query = ''; $('cmpQ').value = ''; C.open = {}; C.sent = {}; C.msg = ''; C.recs = {}; C.dropped = 0;
       var old = readAll()[name] || {};
       C.all.forEach(function (p) {
         var r = old[p.key]; if (!r) return;
@@ -74,14 +85,16 @@
   /* ---------- WikiTree requests ---------- */
   function api(q) {
     C.reqs++; showReqs();
-    return UI.api(q).then(function (res) {
+    var u = GDM.user;
+    return (u ? GDM.post(q) : UI.api(q)).then(function (res) {
+      if (u && GDM.user !== u) throw new Error('you signed out while it was loading');
       var r = res && res[0];
       if (r && typeof r.status === 'string' && /limit|too many/i.test(r.status)) throw new Error('WikiTree said: ' + r.status.slice(0, 200));
       return res;
     });
   }
   function showReqs() {
-    $('cmpReq').textContent = 'Each person is one request to WikiTree, and opening a person with possible matches is up to 3 more. ' + plural(C.reqs, 'request') + ' so far on this page.';
+    $('cmpReq').textContent = 'Each person is one request to WikiTree. WikiTree IDs in the GEDCOM are checked together in one more. Opening a person with possible matches is up to 3. ' + plural(C.reqs, 'request') + ' so far on this page.';
   }
   function failText(err) { return 'WikiTree couldn\'t be reached (' + err.message + '). Searching works on the Apps server only.'; }
 
@@ -90,30 +103,69 @@
     if (!q) return Promise.resolve(false);
     var r = rec(p);
     return api(q).then(function (res) {
-      var out = RV.readSearch(res);
-      out.found.forEach(function (pr) { if (GONE[pr.Name]) { out[GONE[pr.Name] === 'living' ? 'living' : 'priv']++; return; } if (!HAS_BIO[pr.Name]) P[pr.Name] = pr; RV.addCandidate(r, pr.Name); });
-      r.s = UI.today(); if (RV.who(p).note) r.n = 1; r.v = out.priv; r.l = out.living; r.x = out.more;
+      var out = RV.readSearch(res), found = out.found; out.found = [];
+      found.forEach(function (pr) { if (GONE[pr.Name]) out[GONE[pr.Name] === 'living' ? 'living' : 'priv']++; else out.found.push(pr); });
+      out.found.forEach(function (pr) { if (!HAS_BIO[pr.Name]) hold(pr); RV.addCandidate(r, pr.Name); });
+      r.s = UI.today(); if (RV.who(p).note) r.n = 1; RV.noteSearch(r, out, RV.longAgo(p), !!over);
       return true;
     });
   }
-  function searchable(p) { return !!RV.searchParams(RV.who(p)); }
+  // WikiTree IDs in the GEDCOM that haven't been checked for this person yet
+  function pendingIds(p) {
+    var r = C.recs[p.key]; if (r && (r.i || r.a)) return [];
+    return p.wtids.filter(function (id) { return !r || r.r.indexOf(id) < 0; }).slice(0, 5);
+  }
+  /* Look up those IDs in one request. When there is one ID, and the name, sex, and years agree, it is matched.
+     Anything else goes to review, and the person is searched for as usual. */
+  function checkIds(people) {
+    var ids = [], who = people.filter(function (p) { return pendingIds(p).length; });
+    who.forEach(function (p) { pendingIds(p).forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); }); });
+    if (!ids.length) return Promise.resolve();
+    return getPeople(ids, RV.FIELDS).then(function (g) {
+      who.forEach(function (p) {
+        var r = rec(p), mine = pendingIds(p); r.i = UI.today(); r.o = RV.longAgo(p) ? 1 : 0;
+        mine.forEach(function (id) {
+          var pr = g.of(id); if (!pr) return;
+          if (RV.isPrivate(pr)) { r.q = (r.q || 0) + 1; r.v++; return; }
+          if (RV.mayBeLiving(pr)) { r.k = (r.k || 0) + 1; r.l++; return; }
+          if (!HAS_BIO[pr.Name]) hold(pr);
+          var used = Object.keys(C.recs).some(function (k) { return k !== p.key && C.recs[k].a === pr.Name; });
+          if (p.wtids.length === 1 && !used && RV.idAgrees(p, pr)) { RV.accept(r, pr.Name); r.g = pr.Name; }
+          else RV.addCandidate(r, pr.Name);
+        });
+      });
+    });
+  }
+  // Search for one person from their card
+  function searchOne(p) {
+    var r = rec(p); if (r.q || r.k) { delete r.q; delete r.k; delete r.i; }
+    return checkIds([p]).then(function () { return statusOf(p) === 'matched' && !r.s ? true : search(p); });
+  }
+  function searchable(p) { return !!RV.searchParams(RV.who(p)) || pendingIds(p).length > 0; }
   // The next people to search: not searched yet, whichever tab is open, but keeping any text filters
   function nextUp() { return visible('all').filter(function (p) { return !(C.recs[p.key] || {}).s && statusOf(p) !== 'matched' && searchable(p); }).slice(0, BATCH); }
   function runBatch(todo) {
-    var ged = C.ged, i = 0; if (!todo.length || C.busy) return;
+    var ged = C.ged, i = 0, done = 0, byId = 0; if (!todo.length || C.busy) return;
     C.busy = true; C.stop = false;
     function finish(text) {
       C.busy = false; if (C.ged === ged) { save(); C.msg = text; }
       render();
     }
-    (function step() {
+    function step() {
       if (C.ged !== ged) return finish('');
-      if (C.stop || i >= todo.length) return finish('Searched ' + plural(i, 'person', 'people') + '. ' + plural(todo.slice(0, i).filter(function (p) { return statusOf(p) === 'review'; }).length, 'has', 'have') + ' possible matches to review.');
+      while (i < todo.length && statusOf(todo[i]) === 'matched') i++;
+      if (C.stop || i >= todo.length) return finish('Searched ' + plural(done, 'person', 'people') + '. ' + plural(todo.slice(0, i).filter(function (p) { return statusOf(p) === 'review'; }).length, 'has', 'have') + ' something to review.' + (byId ? ' ' + plural(byId, 'was', 'were') + ' matched by the WikiTree ID in the GEDCOM.' : ''));
       var p = todo[i];
       C.msg = 'Searching for ' + p.name + ' (' + (i + 1) + ' of ' + todo.length + ')…'; progress();
-      search(p).then(function () { i++; if (C.ged === ged) save(); setTimeout(step, GAP); })
-        .catch(function (err) { finish('Stopped after ' + plural(i, 'person', 'people') + '. ' + failText(err)); });
-    })();
+      search(p).then(function () { i++; done++; if (C.ged === ged) save(); setTimeout(step, GAP); })
+        .catch(function (err) { finish('Stopped after ' + plural(done, 'person', 'people') + '. ' + failText(err)); });
+    }
+    if (todo.some(function (p) { return pendingIds(p).length; })) C.msg = 'Checking the WikiTree IDs in the GEDCOM…';
+    render();
+    checkIds(todo).then(function () {
+      if (C.ged !== ged) return finish('');
+      byId = todo.filter(function (p) { return statusOf(p) === 'matched'; }).length; save(); step();
+    }).catch(function (err) { finish(failText(err)); });
   }
 
   /* Load what the open person's cards need: profiles we only have an ID for, then sources and close
@@ -137,6 +189,7 @@
     Object.keys(C.recs).forEach(function (k) {
       var r = C.recs[k], n = r.p.indexOf(id); if (n < 0) return;
       r.p.splice(n, 1); if (why === 'living') r.l++; else r.v++;
+      if (person(k)) r.o = RV.longAgo(person(k)) ? 1 : 0;
     });
   }
   function takeProfiles(ids, got) {
@@ -144,7 +197,7 @@
       var pr = got.of(id);
       if (RV.isPrivate(pr)) return drop(id, 'private');
       if (RV.mayBeLiving(pr)) return drop(id, 'living');
-      P[id] = pr; HAS_BIO[id] = true;
+      hold(pr); P[id] = pr; HAS_BIO[id] = true; if (PRIV[pr.Name]) PRIV[id] = true;
     });
   }
   function takeFamily(ids, got) {
@@ -178,7 +231,11 @@
       })
       .catch(function (err) { C.err = failText(err); throw err; });
     LOADING[key] = job;
-    var done = function () { delete LOADING[key]; if (C.ged === ged) { save(); if (C.sel === key) render(); } };
+    var done = function () {
+      delete LOADING[key];
+      // A match made from the GEDCOM's WikiTree ID suggests its family once the family is loaded
+      var r = C.recs[key]; if (C.ged === ged && r && r.a && r.g === r.a && FAM[r.a]) tellFamily(p, r.a);
+      if (C.ged === ged) { save(); if (C.sel === key) render(); } };
     job.then(done, done);
     return job;
   }
@@ -201,17 +258,20 @@
     var n = 0, shared = RV.sharedFamily(RV.family(C.ged, p.key), FAM[id]);
     shared.forEach(function (s) {
       var q = person(s.ged.key); if (!q || statusOf(q) === 'matched') return;
-      P[s.wt.Name] = P[s.wt.Name] || s.wt;
+      if (!P[s.wt.Name]) hold(s.wt);
       if (RV.addCandidate(rec(q), s.wt.Name, [s.role, id])) n++;
     });
     return n;
+  }
+  function tellFamily(p, id) {
+    var n = suggestFamily(p, id);
+    if (n || !C.note || C.note.key !== p.key) C.note = { key: p.key, text: n ? plural(n, 'relative') + ' in the GEDCOM now ' + (n === 1 ? 'has' : 'have') + ' a possible match from this family, ready to review.' : '' };
   }
   function accept(p, id) {
     var ged = C.ged; C.err = ''; RV.accept(rec(p), id); save();
     var after = function () {
       if (C.ged !== ged || rec(p).a !== id) return;
-      var n = suggestFamily(p, id); save();
-      C.note = { key: p.key, text: n ? plural(n, 'relative') + ' in the GEDCOM now ' + (n === 1 ? 'has' : 'have') + ' a possible match from this family, ready to review.' : '' };
+      C.note = null; tellFamily(p, id); save();
       render();
     };
     render(); focusCard();
@@ -226,10 +286,10 @@
     var box = $('cmpMember'), m = GDM.member(), t = GDM.test; box.textContent = '';
     var line = el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' });
     if (GDM.user) {
-      line.appendChild(el('span', null, ['Signed in as ', link(wtUrl(GDM.user.name), GDM.user.name)]));
+      line.appendChild(el('span', null, ['Signed in as ', link(wtUrl(GDM.user.name), GDM.user.name), '. Searches include private profiles you can see.']));
       line.appendChild(btn('Sign out', 'btn-secondary', GDM.signOut));
     } else {
-      line.appendChild(el('span', { text: GDM.busy ? 'Checking your sign-in…' : 'Sign in to add people. You can search and review without it.' }));
+      line.appendChild(el('span', { text: GDM.busy ? 'Checking your sign-in…' : 'Sign in to add people, and to include private profiles you can see. You can search and review without it.' }));
       if (!GDM.busy) line.appendChild(btn('Sign in with WikiTree', 'btn-secondary', GDM.signIn));
     }
     if (GDM.testing) {
@@ -245,9 +305,9 @@
 
   /* ---------- The list ---------- */
   var COLS = [['name', 'Name', '36%'], ['born', 'Born', '22%'], ['died', 'Died', '20%'], ['status', 'Status', '22%']];
-  function wtText(p) { var r = C.recs[p.key]; return !r ? '' : r.a ? r.a : r.p.length ? plural(r.p.length, 'possible match', 'possible matches') : ''; }
+  function wtText(p) { var r = C.recs[p.key]; return !r ? '' : r.a ? r.a : r.p.length ? plural(r.p.length, 'possible match', 'possible matches') : r.s && RV.hidden(r) ? plural(RV.hidden(r), 'hidden result') + ' to check' : ''; }
   var TEXT = {
-    name: function (p) { return p.name; }, born: function (p) { return p.birthText + ' ' + (p.birthPlace || ''); },
+    name: function (p) { return p.name; }, born: function (p) { return p.birthText + ' ' + UI.birthPlace(p); },
     died: function (p) { return p.deathText + ' ' + (p.deathPlace || ''); }, status: function (p) { return chipOf(p)[1] + ' ' + wtText(p) + (p.pre1500 ? ' Pre-1500' : '') + (needsSource(p) ? ' Pre-1700 source needed' : ''); }
   };
   var NUM = { born: function (p) { return GF.year(p.birthIso); }, died: function (p) { return GF.year(p.deathIso); } };
@@ -306,7 +366,7 @@
       var s = statusOf(p), r = C.recs[p.key], ch = chipOf(p);
       tb.appendChild(el('tr', { class: p.key === C.sel ? 'sel' : '' }, [
         el('td', null, [el('button', { type: 'button', class: 'pick', text: p.name, onclick: function () { pick(p); } })]),
-        el('td', null, [el('div', { text: p.birthText }), el('div', { class: 'sub', text: p.birthPlace || '' })]),
+        el('td', null, [el('div', { text: p.birthText }), el('div', { class: 'sub', text: UI.birthPlace(p) })]),
         el('td', null, [el('div', { text: p.deathText }), el('div', { class: 'sub', text: p.deathPlace || '' })]),
         el('td', null, [el('span', { class: 'chip ' + ch[0], text: ch[1] }),
           UI.eraChips(p, needsSource(p)), wtText(p) ? el('div', { class: 'sub', text: wtText(p) }) : null,
@@ -323,6 +383,7 @@
   function years(b, d) { return b || d ? ' (' + (b || '?') + '–' + (d || '') + ')' : ''; }
   function wtRel(r) {
     if (RV.isPrivate(r)) return el('span', { class: 'muted', text: 'private profile' });
+    if (RV.mayBeLiving(r) && RV.isRestricted(r)) return el('span', { class: 'muted', text: 'private profile, may be living' });
     if (RV.mayBeLiving(r)) return el('span', { text: ('Living ' + (r.LastNameAtBirth || '')).trim() });
     return el('span', null, [link(wtUrl(r.Name), RV.wtName(r)), years(RV.wtYear(r.BirthDate, r.BirthDateDecade), RV.wtYear(r.DeathDate, r.DeathDateDecade))]);
   }
@@ -350,6 +411,7 @@
     var pr = c.pr, fam = FAM[c.id], accepted = r.a === c.id, chips = [], busy = !!LOADING[p.key];
     var chip = function (t, warn) { chips.push(el('span', { class: 'chip ' + (warn ? 'warned' : 'plain'), text: t }), ' '); };
     if (HAS_BIO[c.id]) { var s = RV.sourceChip(pr); if (s) chip(s.text, s.warn); if (String(pr.Connected) === '0') chip('unconnected', true); }
+    if (PRIV[pr.Name]) chip('private profile', true);
     if (fam && !RV.ROLES.some(function (k) { return fam[k].length; })) chip('no family', true);
     var box = el('div', { class: 'cand' + (c.as.unlikely ? ' far' : '') + (accepted ? ' accepted' : '') }, [
       el('h3', null, [link(wtUrl(pr.Name), RV.wtName(pr)), ' ', el('span', { class: 'sub mono', text: pr.Name })]),
@@ -360,6 +422,8 @@
     if (fam) famLines(fam, wtRel, c.id).forEach(function (x) { box.appendChild(x); });
     if (c.as.agrees.length) box.appendChild(el('div', { class: 'agrees' }, [el('strong', { text: 'Agrees with the GEDCOM: ' }), c.as.agrees.join('; ') + '.']));
     if (c.as.unlikely) box.appendChild(el('div', { class: 'sub', text: 'Unlikely: ' + c.as.unlikely + '.' }));
+    if (PRIV[pr.Name]) box.appendChild(el('div', { class: 'sub', text: 'You can see this private profile because you\'re signed in. Your decision about it isn\'t saved or exported, so it is lost when you close or reload the page.' }));
+    if (accepted && r.g === c.id) box.appendChild(el('div', { class: 'sub', text: 'Matched because the GEDCOM has this WikiTree ID, and the name and dates agree.' }));
     var h = r.h[c.id];
     if (h) box.appendChild(el('div', { class: 'sub', text: 'Suggested because WikiTree has this profile as ' + h[0] + ' of ' + h[1] + ', which you accepted.' }));
     var other = C.list.filter(function (q) { return q.key !== p.key && (C.recs[q.key] || {}).a === c.id; })[0];
@@ -378,10 +442,11 @@
   function gedBox(p) {
     var fam = RV.family(C.ged, p.key);
     var b = el('div', { class: 'gedbox' }, [el('div', { class: 'ct small', text: 'In the GEDCOM' }),
-      el('div', { class: 'famline' }, [el('strong', { text: 'Born: ' }), [p.birthText, p.birthPlace].filter(Boolean).join(', ') || 'not given']),
+      el('div', { class: 'famline' }, [el('strong', { text: 'Born: ' }), [p.birthText, UI.birthPlace(p)].filter(Boolean).join(', ') || 'not given']),
       el('div', { class: 'famline' }, [el('strong', { text: 'Died: ' }), [p.deathText, p.deathPlace].filter(Boolean).join(', ') || 'not given']),
       p.sourcer.name.married.length ? el('div', { class: 'famline' }, [el('strong', { text: 'Married name: ' }), p.sourcer.name.married.join(', ')]) : null]);
     famLines(fam, gedRel, p.key).forEach(function (x) { b.appendChild(x); });
+    if (p.wtids.length) b.appendChild(el('div', { class: 'famline' }, [el('strong', { text: 'WikiTree ID: ' })].concat(commas(p.wtids.map(function (id) { return link(wtUrl(id), id); })))));
     b.appendChild(el('div', { class: 'famline' }, [el('strong', { text: 'Sources: ' }), p.sourceCount ? String(p.sourceCount) : 'none']));
     return b;
   }
@@ -396,7 +461,7 @@
     return getPeople([id], RV.DETAIL_FIELDS, { bioFormat: 'wiki' }).then(function (g) {
       var pr = g.of(id), bad = !pr ? 'WikiTree didn\'t return a profile for ' + id + '.' : RV.isPrivate(pr) ? id + ' is private, so WikiTree doesn\'t show its details here.' : RV.mayBeLiving(pr) ? id + ' may be a living person, so it isn\'t shown.' : '';
       if (bad) throw plain(bad);
-      P[pr.Name] = pr; HAS_BIO[pr.Name] = true; delete GONE[pr.Name];
+      hold(pr); HAS_BIO[pr.Name] = true; delete GONE[pr.Name];
       return pr;
     });
   }
@@ -498,9 +563,10 @@
       var b = btn('Add as ' + t.who + ' of ' + t.id + ' ↗', i ? 'btn-secondary' : 'btn-primary', function () { sendDraft(p, t); }, 'Add as ' + t.who + ' of ' + t.name + ', ' + t.id + ', in a new tab');
       b.disabled = C.busy; return b;
     })));
-    box.appendChild(el('div', { class: 'sub', text: 'This opens WikiTree\'s add-person form in a new tab and sends the names, sex, dates, and places. The WikiTree Browser Extension may also fill in the text and uncertain dates. Check everything there, and copy what is missing from the draft. Nothing is saved until you save it on WikiTree.' }));
+    box.appendChild(el('div', { class: 'sub', text: 'This opens WikiTree\'s add-person form in a new tab and sends the names, sex, dates, and places. If it asks, choose Create, then Continue. The WikiTree Browser Extension may also fill in the text and uncertain dates. Check everything there, and copy what is missing from the draft. Nothing is saved until you save it on WikiTree.' }));
+    if (p.bapPlace) box.appendChild(el('div', { class: 'sub', text: 'The GEDCOM has no birth place, so the draft uses the baptism place. Mark it uncertain on WikiTree\'s form.' }));
     box.appendChild(fold('wbehelp', 'sub', ['The form opens empty, or on the wrong page?'], function () {
-      return [el('div', { text: 'WikiTree\'s form may not take the details yet. The WikiTree Browser Extension can help, in its options under Usability Tweaks. To go straight to Enter basic data, turn on "Replace Add/Remove/Replace links with Add, Remove, Connect links". To fill in the form, turn on "Fill in the form from the page\'s address". That one is new, so if it isn\'t listed, your version doesn\'t have it yet. Without the extension, choose Create and Continue, then copy from the draft. Always copy any marriage from the draft. The draft\'s text is the whole text, with headings, so the form needs one big text box. If you see "Advanced Option: Switch to Text Editing", click it first, then paste the text.' })];
+      return [el('div', { text: 'WikiTree\'s form opens on a page that asks whether to Create, Connect, or Remove. Choose Create and Continue. The names, dates, and sex should then be filled in, but not the text, so copy that from the draft. The WikiTree Browser Extension can do more, with options under Usability Tweaks. To go straight to Enter basic data, turn on "Replace Add/Remove/Replace links with Add, Remove, Connect links". To fill in the form, turn on "Fill in the form from the page\'s address". That one is new, so if it isn\'t listed, your version doesn\'t have it yet. Always copy any marriage from the draft. The draft\'s text is the whole text, with headings, so the form needs one big text box. If you see "Advanced Option: Switch to Text Editing", click it first, then paste the text.' })];
     }));
     if (GDM.testing) {
       var only = el('input', { type: 'checkbox', id: 'cmpPlain', class: 'form-check-input', onchange: function () { C.plain = only.checked; } }); only.checked = !!C.plain;
@@ -545,7 +611,7 @@
             });
           });
         } }, [w.box, el('button', { type: 'submit', class: 'btn btn-secondary btn-sm', text: 'Check this ID' })]),
-        el('div', { class: 'mt-2' }, [link('https://www.wikitree.com/index.php?title=Special:SearchPerson&wpFirst=' + encodeURIComponent(who.FirstName.split(' ')[0] || '') + '&wpLast=' + encodeURIComponent(who.LastNameAtBirth || ''), 'Open WikiTree\'s own search')])
+        el('div', { class: 'mt-2' }, [link(searchUrl(who), 'Open WikiTree\'s own search')])
       ];
     });
   }
@@ -573,7 +639,7 @@
 
     var who = RV.who(p);
     if (who.note) d.appendChild(el('div', { class: 'soft2' }, ['Searches use the surname ', el('strong', { text: who.LastNameAtBirth }), ', without "' + who.note + '", which looks like a note. If it is part of the name, use Search another way below.']));
-    var can = searchable(p), sb = btn(r.s ? 'Search again' : 'Search WikiTree for ' + p.name, r.s ? 'btn-secondary' : 'btn-primary', function () { oneRequest(p, function () { return search(p); }); });
+    var can = searchable(p), sb = btn(r.s ? 'Search again' : 'Search WikiTree for ' + p.name, r.s ? 'btn-secondary' : 'btn-primary', function () { oneRequest(p, function () { return searchOne(p); }); });
     sb.disabled = C.busy;
     var next = visibleNext(p);
     d.appendChild(el('div', { class: 'd-flex flex-wrap gap-2' }, [can ? sb : el('span', { class: 'muted', text: 'The GEDCOM has no surname for this person, so type one below to search.' }), next ? btn('Next to review: ' + next.name, 'btn-secondary', function () { pick(next); focusCard(); }) : null]));
@@ -598,18 +664,68 @@
     var waiting = r.p.filter(function (id) { return !P[id]; }).length;
     if (waiting) d.appendChild(LOADING[p.key] ? el('div', { class: 'muted', role: 'status', text: 'Loading ' + plural(waiting, 'possible match', 'possible matches') + '…' })
       : btn('Load ' + plural(waiting, 'possible match', 'possible matches'), 'btn-secondary', function () { loadDetails(p).catch(function () {}); render(); }));
-    if (r.s && !r.p.length && !r.a) d.appendChild(el('div', { class: 'soft2', text: r.r.length ? 'You rejected every possible match, so nobody on WikiTree is matched to this person.' : 'WikiTree\'s search found nobody to review with this name and date.' }));
+    if (r.s && !r.p.length && !r.a && !RV.found(r)) d.appendChild(el('div', { class: 'soft2', text: r.r.length ? 'You rejected every possible match, so nobody on WikiTree is matched to this person.' : 'WikiTree\'s search found nobody to review with this name and date.' }));
+    if (!r.a && r.s) hiddenBox(p, r, d);
     if (s === 'none') d.appendChild(addBox(p));
-    var notes = [];
-    if (r.v) notes.push(plural(r.v, 'private profile') + ' also came up. WikiTree doesn\'t show private profiles here, so check its own search.');
-    if (r.l) notes.push(plural(r.l, 'result') + (r.l === 1 ? ' isn\'t' : ' aren\'t') + ' shown because the person may be living.');
-    if (r.x) notes.push('WikiTree found ' + r.x + ' more than the ' + RV.SEARCH_LIMIT + ' loaded. Search another way to narrow it down.');
-    notes.forEach(function (t) { d.appendChild(el('div', { class: 'muted small', text: t })); });
     if (r.r.length) d.appendChild(fold(p.key + '|rejected', 'small', ['Rejected (' + r.r.length + ')'], function () {
       return r.r.map(function (id) { return el('div', { class: 'wtres d-flex flex-wrap gap-2 align-items-center' }, [link(wtUrl(id), id), P[id] ? el('span', { text: RV.wtName(P[id]) }) : null, btn('Undo', 'btn-secondary', function () { act(p, function (x) { RV.reopen(x, id); }); if (needsLoad(p)) { loadDetails(p).catch(function () {}); render(); } }, 'Undo rejecting ' + id)]); });
     }));
     d.appendChild(searchTools(p, r));
   }
+  /* Results the search found but can't show here. One of them could be this person, so the member checks
+     WikiTree's own search and says so before anyone is added (WT-2857). */
+  function hiddenBox(p, r, d) {
+    var who = RV.who(p), left = RV.hidden(r), bits = [];
+    if (r.v) bits.push(plural(r.v, 'private profile') + (GDM.user ? ' that you can\'t see.' : '. Signing in shows the ones you have access to.'));
+    if (r.x) bits.push(r.x + ' more than the ' + RV.SEARCH_LIMIT + ' loaded here. Search another way below to narrow it down.');
+    if (r.l) bits.push(plural(r.l, 'result') + ' that may be a living person' + (r.o ? '. That can\'t be this person, who lived too long ago.' : '.'));
+    if (!bits.length) return;
+    var list = el('ul', { class: 'mb-1 ps-3' }, bits.map(function (t) { return el('li', { text: t }); }));
+    if (!RV.found(r)) { d.appendChild(el('div', { class: 'muted small' }, ['Not shown:', list])); return; }
+    if (!left) { d.appendChild(el('div', { class: 'soft2' }, ['You checked the results that aren\'t shown here:', list, btn('Undo', 'btn-secondary', function () { act(p, function (x) { x.c = 0; }); }, 'Undo checking the hidden results')])); return; }
+    d.appendChild(el('div', { class: 'warn' }, [el('strong', { text: 'Check these before adding anyone.' }), ' WikiTree also found:', list,
+      el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' }, [link(searchUrl(who), 'Open WikiTree\'s own search'), btn('I checked, and none is this person', 'btn-secondary', function () { act(p, function (x) { x.c = RV.found(x); }); })])]));
+  }
+  function searchUrl(who) { return 'https://www.wikitree.com/index.php?title=Special:SearchPerson&wpFirst=' + encodeURIComponent(who.FirstName.split(' ')[0] || '') + '&wpLast=' + encodeURIComponent(who.LastNameAtBirth || ''); }
+
+  /* ---------- Saving progress to a file, and loading it ---------- */
+  function exportProgress() {
+    if (!C.ged) return;
+    var deaths = {}, added = UI.addedDeaths();
+    C.list.forEach(function (p) { var d = added[p.key]; if (d) deaths[p.key] = { m: RV.mark(p), date: d.date, place: d.place || '', at: d.at || '' }; });
+    var recs = kept(), n = Object.keys(recs).length;
+    var a = el('a', { href: URL.createObjectURL(new Blob([RV.progressFile(C.name, recs, deaths, CFG.VERSION, UI.today())], { type: 'application/json' })), download: C.name.replace(/\.(ged|gedcom|gdz)$/i, '') + ' progress ' + UI.today() + '.json' });
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+    var hid = Object.keys(C.recs).some(function (k) { var r = C.recs[k]; return [r.a].concat(r.p, r.r).some(restricted); });
+    progressNote('Exported progress for ' + plural(n, 'person', 'people') + '.' + (hid ? ' Decisions about private profiles were left out.' : ''));
+  }
+  function progressNote(text, bad) { var n = $('cmpFileNote'); n.textContent = text; n.className = bad ? 'warn mt-2' : 'form-text'; }
+  function loadProgress(text) {
+    var d = RV.readProgress(text), byMark = {}, used = 0, clash = 0, add = {}, skipped = 0;
+    C.all.forEach(function (p) { byMark[p.key] = RV.mark(p); });
+    var own = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
+    // Death dates first, because they decide who may be living
+    C.all.forEach(function (p) { var x = own(d.deaths, p.key) && d.deaths[p.key]; if (x && x.m === byMark[p.key] && p.living) add[p.key] = { date: x.date, place: x.place, at: x.at }; });
+    if (Object.keys(add).length) UI.addDeaths(add);
+    var keys = Object.keys(d.people);
+    keys.forEach(function (k) {
+      var p = person(k), x = d.people[k]; if (!p || x.m !== byMark[k]) { skipped++; return; }
+      if (C.recs[k] && x.a && C.recs[k].a !== x.a && (C.recs[k].a || C.recs[k].r.indexOf(x.a) >= 0)) clash++;
+      C.recs[k] = RV.merge(C.recs[k], x); used++;
+    });
+    save(); C.err = ''; render();
+    progressNote('Loaded progress for ' + plural(used, 'person', 'people') + '.' + (Object.keys(add).length ? ' Added ' + plural(Object.keys(add).length, 'death date') + '.' : '') +
+      (clash ? ' For ' + plural(clash, 'person', 'people') + ', the file has a different match from yours. Yours was kept, and the other is listed on their card to review.' : '') +
+      (skipped ? ' ' + plural(skipped, 'person', 'people') + ' in the file ' + (skipped === 1 ? 'wasn\'t' : 'weren\'t') + ' used, because this GEDCOM doesn\'t have them, has a different name or birth date for them, or they may be living.' : ''), !used && keys.length > 0);
+  }
+  $('cmpExport').addEventListener('click', exportProgress);
+  $('cmpLoad').addEventListener('click', function () { $('cmpLoadFile').click(); });
+  $('cmpLoadFile').addEventListener('change', function (e) {
+    var file = e.target.files && e.target.files[0], ged = C.ged; e.target.value = ''; if (!file) return;
+    if (C.busy) { progressNote('Wait for the search to finish, then load the file.', true); return; }
+    file.text().then(function (t) { if (C.ged === ged) loadProgress(t); }).catch(function (err) { progressNote(err.message, true); });
+  });
+
   function visibleNext(p) {
     var rows = UI.sortRows(C.list, C.sorts, SORT, function (a, b) { return a.name < b.name ? -1 : 1; }), at = rows.indexOf(p);
     for (var i = 1; i < rows.length; i++) { var q = rows[(at + i) % rows.length]; if (q !== p && statusOf(q) === 'review') return q; }
@@ -619,6 +735,12 @@
   $('cmpSearch').addEventListener('click', function () { runBatch(nextUp()); });
   $('cmpStop').addEventListener('click', function () { C.stop = true; });
   $('cmpQ').addEventListener('input', function (e) { C.query = e.target.value; render(); });
-  GDM.onChange = function () { drawMember(); render(); };
+  GDM.onChange = function () {
+    // After signing out, nothing loaded while signed in stays on the page
+    if (lastUser && GDM.user !== lastUser) { C.recs = C.ged ? kept() : {}; P = {}; FAM = {}; HAS_BIO = {}; GONE = {}; PRIV = {}; C.note = null; C.sel = ''; }
+    else if (GDM.user !== lastUser) GONE = {}; // signing in may show profiles that were private before
+    lastUser = GDM.user;
+    drawMember(); render();
+  };
   drawMember(); render();
 })();

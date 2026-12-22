@@ -28,7 +28,7 @@
     if (t < 0 || t > (window.innerHeight || 800) - 120) { try { d.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { d.scrollIntoView(); } }
   }
   /* What compare.js shares with this file. It sets UI.onGedcom and UI.onShow. */
-  var UI = window.GDUI = { el: el, link: link, toCard: toCard, showError: showError, livingNote: livingNote, hiddenSearch: hiddenSearch, deathNote: deathNote, eraChips: eraChips, pre1500Note: pre1500Note, pre1700Note: pre1700Note,
+  var UI = window.GDUI = { el: el, link: link, toCard: toCard, showError: showError, livingNote: livingNote, hiddenSearch: hiddenSearch, deathNote: deathNote, eraChips: eraChips, pre1500Note: pre1500Note, pre1700Note: pre1700Note, birthPlace: birthPlace, addedDeaths: addedDeaths, addDeaths: addDeaths,
     drawHead: drawHead, sortRows: sortRows, colMatch: colMatch, cleanWtid: cleanWtid, today: today, api: function (q) { return wtApi(q); } };
   function showError(msg) { var e = $('error'); e.textContent = msg; e.hidden = !msg; }
 
@@ -42,32 +42,36 @@
   }
   function today() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 
+  function birthPlace(p) { return p.birthPlace ? p.birthPlace + (p.bapPlace ? ' (baptism place)' : '') : ''; }
+  // The file's text. A zipped GEDCOM 7 file (.gdz) is unpacked here in the browser.
+  function fileText(file, kind) {
+    function plain() { return new Promise(function (done, fail) { var r = new FileReader(); r.onload = function () { done(String(r.result || '')); }; r.onerror = function () { fail(new Error('the browser could not open it')); }; r.readAsText(file); }); }
+    return kind === 'csv' ? plain() : file.slice(0, 4).arrayBuffer().then(function (b) { return GF.isZip(new Uint8Array(b)) ? file.arrayBuffer().then(GF.unzipGED) : plain(); });
+  }
+  var picked = {};
   function readFile(input, kind) {
     var file = input.files && input.files[0];
     if (!file) return;
-    var reader = new FileReader();
-    reader.onload = function () {
-      try {
-        var text = String(reader.result || '');
-        showError('');
-        if (kind === 'csv') {
-          var cc = GF.parseCSV(text);
-          if (!cc.length) { showError('That CSV has no "WikiTree ID" column. Use the CC7 Views CSV download.'); return; }
-          S.cc7 = cc; S.csvName = file.name;
-          $('csvStatus').textContent = file.name + ': ' + cc.length + ' WikiTree profiles';
-          if (!$('tabname').dataset.touched) $('tabname').value = focusId() + ' ' + today();
-        } else {
-          var g = GF.parseGED(text);
-          var n = Object.keys(g.people).length;
-          if (!n) { showError('No people were found in that GEDCOM file.'); return; }
-          S.ged = g; S.gedName = file.name; S.origDeath = null;
-          $('gedStatus').textContent = $('cmpGedStatus').textContent = file.name + ': ' + n + ' people';
-        }
-        S.selKey = '';
-        rebuild();
-      } catch (err) { showError('Something went wrong reading ' + file.name + ': ' + err.message); }
-    };
-    reader.readAsText(file);
+    picked[kind] = file;
+    fileText(file, kind).then(function (text) {
+      if (picked[kind] !== file) return; // another file was chosen meanwhile
+      showError('');
+      if (kind === 'csv') {
+        var cc = GF.parseCSV(text);
+        if (!cc.length) { showError('That CSV has no "WikiTree ID" column. Use the CC7 Views CSV download.'); return; }
+        S.cc7 = cc; S.csvName = file.name;
+        $('csvStatus').textContent = file.name + ': ' + cc.length + ' WikiTree profiles';
+        if (!$('tabname').dataset.touched) $('tabname').value = focusId() + ' ' + today();
+      } else {
+        var g = GF.parseGED(text);
+        var n = Object.keys(g.people).length;
+        if (!n) { showError('No people were found in that GEDCOM file.'); return; }
+        S.ged = g; S.gedName = file.name; S.origDeath = null;
+        $('gedStatus').textContent = $('cmpGedStatus').textContent = file.name + ': ' + n + ' people' + (/^7\b/.test(g.version) ? ' (GEDCOM 7)' : '');
+      }
+      S.selKey = '';
+      rebuild();
+    }).catch(function (err) { showError('Something went wrong reading ' + file.name + ': ' + err.message + '.'); });
   }
 
   /* Table headers shared by the GEDCOM list and work lists.
@@ -140,7 +144,7 @@
   function fromOf(p) { return p.status === 'missing' ? (p.firstAnchor ? p.firstAnchor.wtid : '') : p.wtid; }
   var COLTEXT = {
     name: function (p) { return p.name; },
-    born: function (p) { return p.birthText + ' ' + (p.birthPlace || ''); },
+    born: function (p) { return p.birthText + ' ' + birthPlace(p); },
     died: function (p) { return p.deathText + ' ' + (p.deathPlace || ''); },
     from: function (p) { var a = p.firstAnchor; return p.status === 'missing' ? (a ? a.addAs + ' of ' + a.wtid : 'no relative on WikiTree yet') : p.wtid; },
     deg: function (p) { return p.deg == null ? '' : String(p.deg); },
@@ -174,6 +178,13 @@
     if (val) all[k] = val; else delete all[k];
     try { localStorage.setItem(DEATH_KEY, JSON.stringify(all)); } catch (e) {}
   }
+  // For progress files: the death dates added for this GEDCOM, by GEDCOM ID
+  function addedDeaths() {
+    var all = deathsAll(), pre = S.gedName + '|', out = {};
+    Object.keys(all).forEach(function (k) { if (k.indexOf(pre) === 0) out[k.slice(pre.length)] = all[k]; });
+    return out;
+  }
+  function addDeaths(map) { Object.keys(map).forEach(function (k) { setDeath(k, map[k]); }); rebuild(); }
   function deathNote(p, removed) {
     var ad = addedDeath(p.key); if (!ad) return null;
     return el('div', { class: 'soft2' }, ['You added the death date ' + (GF.wtDate(ad.date).text || ad.date) + (ad.place ? ' in ' + ad.place : '') + ' on this computer' + (ad.at ? ' on ' + ad.at : '') + '. Add a source for it on WikiTree. ',
@@ -333,7 +344,7 @@
       var a = p.firstAnchor, dn = doneOf(p);
       tb.appendChild(el('tr', { class: (p.key === S.selKey ? 'sel ' : '') + (dn ? 'done' : '') }, [
         el('td', null, [el('button', { type: 'button', class: 'pick', text: p.name, onclick: function () { S.selKey = p.key; render(); toCard('detail'); } })]),
-        el('td', null, [el('div', { text: p.birthText }), el('div', { class: 'sub', text: p.birthPlace || '' })]),
+        el('td', null, [el('div', { text: p.birthText }), el('div', { class: 'sub', text: birthPlace(p) })]),
         el('td', null, [el('div', { text: p.deathText }), el('div', { class: 'sub', text: p.deathPlace || '' })]),
         el('td', null, [el('div', { text: p.status === 'missing' ? (a ? a.addAs + ' of ' + a.wtid : 'no relative on WikiTree yet') : p.wtid })]),
         el('td', { class: 'mono' }, [p.deg == null ? '' : String(p.deg)]),
@@ -393,7 +404,7 @@
     d.appendChild(wtCheckBox(whoFrom(p.sourcer, p.name),
       $('newWtid') ? function (id) { $('newWtid').value = id; $('newWtid').focus(); } : null));
     if (p.living && p.status === 'missing') d.appendChild(el('div', { class: 'warn', text: 'No death is recorded and the birth is less than ' + GF.LIVING_YEARS + ' years ago, so this person may be living. Check WikiTree\'s privacy rules before adding them.' }));
-    if (p.status !== 'missing') d.appendChild(el('div', null, [p.status === 'match' ? 'Matches the CC7 profile ' : 'Close to the CC7 profile, so check it first: ', link(p.wtUrl, p.wtid)]));
+    if (p.status !== 'missing') d.appendChild(el('div', null, [p.status === 'match' ? 'Matches the CC7 profile ' : p.byGedcom ? 'Check this profile first: ' : 'Close to the CC7 profile, so check it first: ', link(p.wtUrl, p.wtid)]));
     if (p.why) d.appendChild(el('div', { class: 'sub', text: p.why }));
     var box = el('div', null, [el('div', { class: 'ct small', text: 'Add from these WikiTree profiles' })]);
     p.anchors.forEach(function (a) { box.appendChild(el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' }, [el('span', null, [link(a.url, a.wtid), ' (' + a.name + ', ' + a.role + ')']), addPersonButton(a.wtid, a.addAs, p.sex)])); });
@@ -420,7 +431,7 @@
      request to the WikiTree API (public data only, no sign-in). The API answers pages on
      apps.wikitree.com, so this works on the Apps server but not from a copy on your computer. */
   var WT_API = 'https://api.wikitree.com/api.php', WT_APP = 'GEDCOMDesk';
-  var WT_FIELDS = 'Name,FirstName,MiddleName,LastNameAtBirth,LastNameCurrent,BirthDate,DeathDate,BirthLocation,DeathLocation';
+  var WT_FIELDS = 'Name,FirstName,MiddleName,LastNameAtBirth,LastNameCurrent,BirthDate,DeathDate,BirthLocation,DeathLocation,BirthDateDecade,DeathDateDecade,IsLiving';
   function wtApi(params) {
     params.appId = WT_APP;
     var q = Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
@@ -497,10 +508,11 @@
       if (full(who.deathIso)) q.DeathDate = who.deathIso;
       if (q.BirthDate || q.DeathDate) q.dateSpread = 5;
       wtApi(q).then(function (res) {
-        var r = (res && res[0]) || {}, all = r.matches || [], off = 0, priv = 0;
+        var r = (res && res[0]) || {}, all = r.matches || [], off = 0, priv = 0, liv = 0;
         var bw = placeWords(who.birthPlace), dw = placeWords(who.deathPlace);
         var kept = all.filter(function (m) {
           if (!m.Name) { priv++; return false; }
+          if (RV.mayBeLiving(m)) { liv++; return false; }
           var by = parseInt(wtYear(m.BirthDate), 10), dy = parseInt(wtYear(m.DeathDate), 10);
           if ((who.birthYear && by && Math.abs(by - who.birthYear) > 5) || (who.deathYear && dy && Math.abs(dy - who.deathYear) > 5)) { off++; return false; }
           var sc = 0;
@@ -515,6 +527,7 @@
         var notes = [];
         if (off) notes.push(off + ' with a birth or death year more than 5 years off ' + (off === 1 ? 'was' : 'were') + ' left out.');
         if (priv) notes.push(priv + ' private profile' + (priv === 1 ? '' : 's') + ' that the API doesn\'t show.');
+        if (liv) notes.push(liv + (liv === 1 ? ' result isn\'t' : ' results aren\'t') + ' shown because the person may be living.');
         if ((r.total || 0) > all.length) notes.push('WikiTree found ' + r.total + ' in all, and the closest 50 were checked. Open WikiTree\'s own search for the rest.');
         notes.forEach(function (t) { out.appendChild(el('div', { class: 'muted', text: t })); });
       }).catch(fail);
@@ -527,6 +540,7 @@
       wtApi({ action: 'getProfile', key: id, fields: WT_FIELDS }).then(function (res) {
         var r = (res && res[0]) || {};
         if (!r.profile || !r.profile.Name) { out.textContent = ''; out.appendChild(el('div', { class: 'muted', text: r.status && r.status !== 0 ? 'WikiTree has no profile ' + id + '.' : id + ' is private, so the WikiTree API doesn\'t show its details.' })); return; }
+        if (RV.mayBeLiving(r.profile)) { out.textContent = id + ' may be a living person, so it isn\'t shown.'; return; }
         show([r.profile], 1);
       }).catch(fail);
     } });
@@ -556,7 +570,7 @@
       var from = p.status === 'missing' ? (a ? a.wtid : '') : p.wtid;
       var addAs = p.status === 'missing' ? (a ? a.addAs + ' of' : 'needs a relative first') : 'check this profile';
       var dn = doneOf(p);
-      return [dn ? 'Created' : 'Open', '', dn ? dn.wtid : '', [p.why || '', p.pre1500 ? PRE1500_TEXT + ' See Help:Pre-1500_Profiles.' : '', p.srcCheck && p.srcCheck.needsSource ? pre1700Text(p.srcCheck.treeOnly) + ' See Help:Reliable_Sources.' : ''].filter(Boolean).join(' '), LABEL[p.status], p.name, p.birthText, p.birthPlace || '', p.deathText, p.deathPlace || '', addAs, from, p.fsid, p.living ? 'yes' : '', p.sourceCount, p.copy, p.bio, p.key, p.deg == null ? '' : p.deg, JSON.stringify(p.sourcer)];
+      return [dn ? 'Created' : 'Open', '', dn ? dn.wtid : '', [p.why || '', p.bapPlace ? 'The birth place is the baptism place.' : '', p.pre1500 ? PRE1500_TEXT + ' See Help:Pre-1500_Profiles.' : '', p.srcCheck && p.srcCheck.needsSource ? pre1700Text(p.srcCheck.treeOnly) + ' See Help:Reliable_Sources.' : ''].filter(Boolean).join(' '), LABEL[p.status], p.name, p.birthText, p.birthPlace || '', p.deathText, p.deathPlace || '', addAs, from, p.fsid, p.living ? 'yes' : '', p.sourceCount, p.copy, p.bio, p.key, p.deg == null ? '' : p.deg, JSON.stringify(p.sourcer)];
     });
   }
   // Google drops the #gid part when it sends someone through an account chooser,

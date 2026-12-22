@@ -76,9 +76,31 @@ GF.nameCase = function (s) {
     return w.replace(/(^|[-'])(\S)/g, function (m, p, c) { return p + c.toUpperCase(); });
   }).join(' ');
 };
+/* A date as written in a GEDCOM. GEDCOM 7 can name the calendar (JULIAN 1 JAN 1700), and older files write it as
+   @#DJULIAN@. Julian and Gregorian dates are read as they were written. Years in other calendars, and BCE
+   years, would be mistaken for ordinary ones, so those dates are only shown: { date: '', odd: 'HEBREW 5610' }.
+   GEDCOM 7 also puts a date that is only words in PHRASE. */
+GF.gedDate = function (raw, phrase) {
+  var s = String(raw || '').replace(/@#D(GREGORIAN|JULIAN)@\s*/gi, '').replace(/\b(GREGORIAN|JULIAN)\s+/g, '').trim();
+  if (/@#D|\b(HEBREW|FRENCH_R)\b|\bBCE\b|\bB\.\s?C\.|(^|\s)_[A-Z0-9_]+/.test(s)) return { date: '', odd: s.replace(/@#D|@/g, '').trim() };
+  return { date: s, odd: s ? '' : String(phrase || '').trim() };
+};
+/* WikiTree IDs named in a GEDCOM person. Read from:
+   - WWW with a profile's address. WikiTree's own GEDCOM exports write this line.
+   - EXID with the type https://www.wikitree.com/wiki/, WikiTree's registered type in GEDCOM 7.
+   - _WEBTAG with a URL, REFN with a type that names WikiTree, and tags such as _WIKITREE and _WTID.
+   They are only a claim in the file, so the app checks each one before using it. */
+GF.WTID = /^[^\s<>"'\/:?#&%]+-\d+$/;
+GF.wtidFrom = function (v) {
+  v = String(v || '').trim();
+  var m = /^https?:\/\/(?:www\.)?wikitree\.com\/wiki\/([^\s?#]+)/i.exec(v);
+  if (m) { try { v = decodeURIComponent(m[1]); } catch (e) { return ''; } }
+  v = v.replace(/ /g, '_');
+  return GF.WTID.test(v) ? v : '';
+};
 GF.parseGED = function (text) {
   var lines = text.replace(/^﻿/, '').split(/\r\n|\r|\n/);
-  var recs = {}, stack = [];
+  var recs = {}, stack = [], head = null;
   lines.forEach(function (ln) {
     var m = ln.match(/^\s*(\d+)\s+(@[^@]+@\s+)?(\S+)(?:\s(.*))?$/);
     if (!m) return;
@@ -90,16 +112,21 @@ GF.parseGED = function (text) {
       return;
     }
     stack[lv] = node; stack.length = lv + 1;
-    if (lv === 0) { if (node.id) recs[node.id] = node; }
+    if (lv === 0) { if (node.id) recs[node.id] = node; else if (node.tag === 'HEAD') head = node; }
     else if (stack[lv - 1]) stack[lv - 1].kids.push(node);
   });
   function kid(n, t) { for (var i = 0; i < n.kids.length; i++) if (n.kids[i].tag === t) return n.kids[i]; return null; }
   function kids(n, t) { return n.kids.filter(function (k) { return k.tag === t; }); }
   function kv(n, t) { var k = n && kid(n, t); return k ? k.val.trim() : ''; }
+  var gedc = head && kid(head, 'GEDC'), version = kv(gedc, 'VERS'), v7 = /^7\b/.test(version);
+  // An @ in the text is doubled: at the start of a line in GEDCOM 7, anywhere in older files
+  function unat(n) { if (n.val.indexOf('@@') >= 0) n.val = v7 ? n.val.replace(/^@@/gm, '@') : n.val.replace(/@@/g, '@'); n.kids.forEach(unat); }
+  Object.keys(recs).forEach(function (id) { unat(recs[id]); });
   function srcs(n, out) {
     kids(n, 'SOUR').forEach(function (s) {
       var title = s.val, page = kv(s, 'PAGE');
       if (/^@/.test(s.val) && recs[s.val]) { var r = recs[s.val]; title = kv(r, 'TITL') || kv(r, 'ABBR') || ''; var au = kv(r, 'AUTH'); if (au) title = au + ', ' + title; }
+      else if (/^@[^@\s]+@$/.test(s.val)) title = ''; // points to nothing in this file (@VOID@ in GEDCOM 7)
       title = (title || '').trim();
       if (!title && !page) return;
       var t = title + (page ? ', ' + page : '');
@@ -107,8 +134,8 @@ GF.parseGED = function (text) {
     });
   }
   function ev(n, tags) {
-    for (var i = 0; i < tags.length; i++) { var e = kid(n, tags[i]); if (e) return { kind: tags[i], date: kv(e, 'DATE'), place: GF.place(kv(e, 'PLAC')), node: e }; }
-    return { kind: '', date: '', place: '', node: null };
+    for (var i = 0; i < tags.length; i++) { var e = kid(n, tags[i]); if (e) { var dt = kid(e, 'DATE'), d = GF.gedDate(dt && dt.val, kv(dt, 'PHRASE')); return { kind: tags[i], date: d.date, odd: d.odd, place: GF.place(kv(e, 'PLAC')), node: e }; } }
+    return { kind: '', date: '', odd: '', place: '', node: null };
   }
   var people = {}, fams = {};
   Object.keys(recs).forEach(function (id) {
@@ -116,11 +143,15 @@ GF.parseGED = function (text) {
     if (r.tag === 'FAM') fams[id] = { husb: kv(r, 'HUSB'), wife: kv(r, 'WIFE'), chil: kids(r, 'CHIL').map(function (c) { return c.val.trim(); }), marr: ev(r, ['MARR']) };
     if (r.tag !== 'INDI') return;
     var names = kids(r, 'NAME'), nm = names[0], given = '', sur = '', married = [];
+    var typeOf = function (n) { return kv(n, 'TYPE').toLowerCase(); };
+    // The name at birth, when the file lists a married name first
+    if (nm && typeOf(nm) === 'married') nm = names.filter(function (n) { return /^(birth|maiden)$/.test(typeOf(n)); })[0] || nm;
     if (nm) {
       var mm = nm.val.match(/^([^\/]*)\/([^\/]*)\/?(.*)$/);
-      given = kv(nm, 'GIVN') || (mm ? mm[1] : nm.val).trim();
-      sur = GF.nameCase(kv(nm, 'SURN') || (mm ? mm[2] : '').trim());
-      names.slice(1).forEach(function (n2) {
+      given = kids(nm, 'GIVN').map(function (k) { return k.val.trim(); }).filter(Boolean).join(' ') || (mm ? mm[1] : nm.val).trim();
+      // GEDCOM 7 can split a surname over several SURN and SPFX lines, so its whole surname is the part between slashes
+      sur = GF.nameCase((v7 && mm && mm[2].trim()) || kv(nm, 'SURN') || (mm ? mm[2] : '').trim());
+      names.filter(function (n) { return n !== nm; }).forEach(function (n2) {
         var t = kv(n2, 'TYPE').toLowerCase(), m2 = n2.val.match(/\/([^\/]*)\//);
         if (m2 && m2[1].trim() && (t === '' || /marr|aka|also/.test(t))) married.push(GF.nameCase(m2[1].trim()));
       });
@@ -128,8 +159,23 @@ GF.parseGED = function (text) {
     }
     kids(r, '_MARNM').forEach(function (k) { married.push(GF.nameCase(k.val.replace(/\//g, '').trim())); });
     var b = ev(r, ['BIRT', 'CHR', 'BAPM']), d = ev(r, ['DEAT', 'BURI', 'CREM']);
+    // With no birth place, the baptism place stands in, and is always labelled as one (bap)
+    var bp = ev(r, ['CHR', 'BAPM']);
+    if (b.kind === 'BIRT' && !b.place && (bp.place || bp.date)) {
+      if (!b.date && !b.odd) b = bp;
+      else if (bp.place) { b.place = bp.place; b.bap = bp; }
+    }
     var fs = kv(r, '_FSFTID') || kv(r, '_FID') || kv(r, 'FSID') || kv(r, '_FSID');
     kids(r, 'REFN').forEach(function (k) { if (/familysearch/i.test(kv(k, 'TYPE')) && !fs) fs = k.val.trim(); });
+    kids(r, 'EXID').forEach(function (k) { if (!fs && /FamilySearch-PersonId|familysearch\.org/i.test(kv(k, 'TYPE'))) fs = k.val.trim(); });
+    var wtids = [], addWt = function (v) { v = GF.wtidFrom(v); if (v && !wtids.some(function (x) { return x.toLowerCase() === v.toLowerCase(); })) wtids.push(v); };
+    r.kids.forEach(function (k) {
+      if (k.tag === 'WWW' && /wikitree\.com\/wiki\//i.test(k.val)) addWt(k.val);
+      else if (k.tag === 'EXID' && /^https?:\/\/(www\.)?wikitree\.com\b/i.test(kv(k, 'TYPE'))) addWt(k.val);
+      else if (k.tag === 'REFN' && /wikitree/i.test(kv(k, 'TYPE'))) addWt(k.val);
+      else if (k.tag === '_WEBTAG' && /wikitree\.com\/wiki\//i.test(kv(k, 'URL'))) addWt(kv(k, 'URL'));
+      else if (/^_(WT|WTID|WT_ID|WIKITREE\w*)$/i.test(k.tag)) addWt(k.val);
+    });
     if (fs && !/^[A-Z0-9]{4}-[A-Z0-9]{3,4}$/i.test(fs)) fs = '';
     var sources = []; srcs(r, sources); r.kids.forEach(function (k) { if (k.kids.length && k.tag !== 'SOUR') srcs(k, sources); });
     var deathEvent = !!kid(r, 'DEAT') || !!kid(r, 'BURI');
@@ -137,10 +183,12 @@ GF.parseGED = function (text) {
       id: id, given: given.replace(/\s+/g, ' '), surname: sur, married: married.filter(Boolean),
       sex: kv(r, 'SEX'), birth: b, death: d, deathFlag: deathEvent,
       famc: kids(r, 'FAMC').map(function (k) { return k.val.trim(); }), fams: kids(r, 'FAMS').map(function (k) { return k.val.trim(); }),
-      fsid: fs.toUpperCase(), sources: sources
+      fsid: fs.toUpperCase(), sources: sources, wtids: wtids,
+      // GEDCOM 7's "NO DEAT" says the person had not died when the file was made
+      noDeath: kids(r, 'NO').some(function (k) { return k.val.trim() === 'DEAT'; })
     };
   });
-  return { people: people, fams: fams };
+  return { people: people, fams: fams, version: version };
 };
 GF.match = function (ged, cc7) {
   var idx = cc7.map(function (c) {
@@ -149,7 +197,8 @@ GF.match = function (ged, cc7) {
   });
   // Index the CC7 by surname and surname skeleton, so each GEDCOM person is only compared
   // with CC7 profiles whose surname is the same or spelled alike (fast on big files).
-  var bySur = {};
+  var bySur = {}, byId = {};
+  idx.forEach(function (c) { byId[c.wtid.toLowerCase()] = c; });
   idx.forEach(function (c) { c.sur.concat(c.skel.map(function (k) { return '~' + k; })).forEach(function (k) { (bySur[k] = bySur[k] || []).push(c); }); });
   var out = {};
   Object.keys(ged.people).forEach(function (id) {
@@ -158,6 +207,14 @@ GF.match = function (ged, cc7) {
     var sur = [p.surname].concat(p.married).map(GF.norm).filter(Boolean);
     var sk = [p.surname].concat(p.married).map(GF.skel).filter(Boolean);
     var by = GF.year(p.birth.date), dy = GF.year(p.death.date);
+    // One WikiTree ID in the GEDCOM that is in the CC7 settles it, unless the years are far apart
+    var named = p.wtids.length === 1 ? byId[p.wtids[0].toLowerCase()] : null;
+    if (named) {
+      var far = (by && named.by && Math.abs(by - named.by) > 5) || (dy && named.dy && Math.abs(dy - named.dy) > 5);
+      out[id] = { status: far ? 'possible' : 'match', wtid: named.wtid, score: 99, cc7: named.row,
+        why: far ? 'The GEDCOM gives this WikiTree ID, but the dates on WikiTree are more than 5 years different. Check that it is the same person.' : 'The GEDCOM gives this WikiTree ID.' };
+      return;
+    }
     var best = null, bestScore = 0, cands = [];
     sur.concat(sk.map(function (k) { return '~' + k; })).forEach(function (k) { (bySur[k] || []).forEach(function (c) { if (c._seen !== id) { c._seen = id; cands.push(c); } }); });
     cands.forEach(function (c) {
@@ -183,6 +240,13 @@ GF.match = function (ged, cc7) {
   });
   GF.matchByDates(ged, idx, out);
   GF.matchByFamily(ged, idx, out);
+  // The GEDCOM names a profile that isn't in the CC7, so nobody should add this person without looking at it
+  Object.keys(ged.people).forEach(function (id) {
+    var ids = ged.people[id].wtids, r = out[id]; if (!ids.length || r.score === 99) return;
+    if (r.status !== 'missing' && ids.some(function (x) { return x.toLowerCase() === r.wtid.toLowerCase(); })) return;
+    if (r.status === 'missing') out[id] = { status: 'possible', wtid: ids[0], score: 0, cc7: null, byGedcom: true, why: 'The GEDCOM gives the WikiTree ID ' + ids.join(' and ') + ', which isn\'t in the CC7 file.' };
+    else { r.status = 'possible'; r.why = 'The GEDCOM gives the WikiTree ID ' + ids.join(' and ') + ', but the CC7 has ' + GF.cc7Name(r.cc7) + ' (' + r.wtid + ') with a similar name and dates. Check both.'; }
+  });
   return out;
 };
 /* Third pass, for people still unmatched who have a relative already matched: a CC7 profile
@@ -389,7 +453,7 @@ GF.fullName = function (p) { return (p.given + ' ' + p.surname).trim() || '(no n
 GF.LIVING_YEARS = 100;
 /* Pre-1700 profiles need reliable sources on WikiTree (Help:Reliable_Sources). Family trees,
    and collections built from them, never count. These names are from that help page. */
-GF.TREE_SOURCES = /ancestry (family|member|public) trees?|member trees?|family ?search (family )?tree|familysearch tree|ancestral file|pedigree resource file|international genealogical index|\bigi\b|millennium file|family data collection|edmund west|community trees|north america, family histories|one world tree|rootsweb|yates publishing|\bgeni\b|geni\.com|myheritage|geneanet|gedbas|genealogie ?online|genealogics|\\bgrandma\\b|nos origines|roglo|stirnet|the ?peerage|wikidata|wikipedia|wikitree|world ?connect|\bgedcom\b|family tree/i;
+GF.TREE_SOURCES = /ancestry (family|member|public) trees?|member trees?|family ?search (family )?tree|familysearch tree|ancestral file|pedigree resource file|international genealogical index|\bigi\b|millennium file|family data collection|edmund west|community trees|north america, family histories|one world tree|rootsweb|yates publishing|\bgeni\b|geni\.com|myheritage|geneanet|gedbas|genealogie ?online|genealogics|\bgrandma\b|nos origines|roglo|stirnet|the ?peerage|wikidata|wikipedia|wikitree|world ?connect|\bgedcom\b|family tree/i;
 GF.PRE1700 = 1700;
 GF.sourceCheck = function (p) {
   var by = GF.year(p.birth.date), dy = GF.year(p.death.date);
@@ -408,6 +472,7 @@ GF.isPre1500 = function (p) {
 GF.mayBeLiving = function (ged, id, nowY) {
   var p = ged.people[id];
   if (p.deathFlag || p.death.date) return false;
+  if (p.noDeath && !(GF.year(p.birth.date) && GF.year(p.birth.date) <= nowY - 120)) return true;
   // Many programs export living people as "Living" or "Private" with no dates
   if (/^(living|private|privat|lebend)$/i.test(String(p.given).trim()) || /^(living|private)$/i.test(String(p.surname).trim())) return true;
   var cut = nowY - GF.LIVING_YEARS, by = GF.year(p.birth.date);
@@ -432,19 +497,20 @@ GF.build = function (ged, cc7) {
     var gender = p.sex === 'M' ? 'Male' : p.sex === 'F' ? 'Female' : '';
     var fields = [
       ['First Name', first], ['Middle Name', middle], ['Last Name at Birth', p.surname], ['Current Last Name', cur],
-      ['Gender', gender], ['Birth Date', bd.date + (bd.status ? ' (' + bd.status + ')' : '')], ['Birth Location', p.birth.place],
+      ['Gender', gender], ['Birth Date', bd.date + (bd.status ? ' (' + bd.status + ')' : '')], [p.birth.bap ? 'Birth Location (baptism place)' : 'Birth Location', p.birth.place],
       ['Death Date', dd.date + (dd.status ? ' (' + dd.status + ')' : '')], ['Death Location', p.death.place]
     ].map(function (f) { return { label: f[0], value: f[1] || '' }; });
     var he = p.sex === 'F' ? 'She' : p.sex === 'M' ? 'He' : 'They';
-    var bio = '== Biography ==\n' + GF.fullName(p) + (p.birth.date || p.birth.place ? ' was ' + (p.birth.kind === 'BIRT' || !p.birth.kind ? 'born' : 'baptized') + (p.birth.date ? ' ' + (bd.status ? '' : bd.day ? 'on ' : 'in ') + bd.text : '') + (p.birth.place ? ' in ' + p.birth.place : '') : '') + '.';
+    var bio = '== Biography ==\n' + GF.fullName(p) + (p.birth.date || p.birth.place ? ' was ' + (p.birth.kind === 'BIRT' || !p.birth.kind ? 'born' : 'baptized') + (p.birth.date ? ' ' + (bd.status ? '' : bd.day ? 'on ' : 'in ') + bd.text : '') + (p.birth.place && !p.birth.bap ? ' in ' + p.birth.place : '') : '') + '.';
+    if (p.birth.bap) { var cd = GF.wtDate(p.birth.bap.date); bio += ' ' + he + (he === 'They' ? ' were' : ' was') + ' baptized' + (p.birth.bap.date ? ' ' + (cd.status ? '' : cd.day ? 'on ' : 'in ') + cd.text : '') + ' in ' + p.birth.place + '.'; }
     if (p.death.date || p.death.place) bio += ' ' + he + ' ' + (p.death.kind === 'DEAT' ? 'died' : p.death.kind === 'CREM' ? 'was cremated' : 'was buried') + (p.death.date ? ' ' + (dd.status ? '' : dd.day ? 'on ' : 'in ') + dd.text : '') + (p.death.place ? ' in ' + p.death.place : '') + '.';
     bio += '\n\n== Sources ==\n<references />\n';
     if (p.sources.length) bio += p.sources.map(function (s) { return '* ' + s; }).join('\n');
     else bio += '* Source needed: the GEDCOM lists no source for this person.';
     var copy = fields.filter(function (f) { return f.value; }).map(function (f) { return f.label + ': ' + f.value; }).join('\n');
     list.push({
-      key: id, name: GF.fullName(p), sur: GF.norm(p.surname), giv: GF.norm(p.given), birthIso: bd.date, deathIso: dd.date, sex: p.sex, birthText: bd.text || '', birthPlace: p.birth.place, deathText: dd.text || '', deathPlace: p.death.place,
-      by: by || 9999, status: r.status, why: r.why || '', wtid: r.wtid, wtUrl: r.wtid ? 'https://www.wikitree.com/wiki/' + encodeURIComponent(r.wtid) : '',
+      key: id, name: GF.fullName(p), sur: GF.norm(p.surname), giv: GF.norm(p.given), birthIso: bd.date, deathIso: dd.date, sex: p.sex, birthText: bd.text || p.birth.odd || '', birthPlace: p.birth.place, bapPlace: !!p.birth.bap, deathText: dd.text || p.death.odd || '', deathPlace: p.death.place,
+      by: by || 9999, status: r.status, why: r.why || '', byGedcom: !!r.byGedcom, wtids: p.wtids, wtid: r.wtid, wtUrl: r.wtid ? 'https://www.wikitree.com/wiki/' + encodeURIComponent(r.wtid) : '',
       anchors: anchors, firstAnchor: anchors[0] || null, living: living, fsid: p.fsid,
       fsUrl: p.fsid ? 'https://www.familysearch.org/tree/person/details/' + p.fsid : '',
       fields: fields, bio: bio, copy: copy, sourceCount: p.sources.length, sourcer: GF.sourcerData(ged, id),
@@ -455,6 +521,33 @@ GF.build = function (ged, cc7) {
   var rank = { missing: 0, possible: 1, match: 2 };
   list.sort(function (a, b) { return rank[a.status] - rank[b.status] || (b.anchors.length ? 1 : 0) - (a.anchors.length ? 1 : 0) || a.by - b.by || (a.name < b.name ? -1 : 1); });
   return list;
+};
+/* The text of a GEDCOM file, from its bytes. A GEDZIP file (.gdz) is a zip with the data in "gedcom.ged".
+   The browser unpacks it, so no library is needed. Pictures in the zip are not read. Returns a promise. */
+GF.isZip = function (bytes) { return bytes.length > 3 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4; };
+GF.unzipGED = function (buffer) {
+  var d = new DataView(buffer), n = d.byteLength, at = -1, i, text = new TextDecoder();
+  // The list of files is at the end of a zip, after a marker
+  for (i = n - 22; i >= 0 && i > n - 65558; i--) if (d.getUint32(i, true) === 0x06054b50) { at = i; break; }
+  if (at < 0) return Promise.reject(new Error('the zip file is damaged or incomplete'));
+  var count = d.getUint16(at + 10, true), pos = d.getUint32(at + 16, true);
+  try {
+    for (i = 0; i < count; i++) {
+      if (d.getUint32(pos, true) !== 0x02014b50) break;
+      var nameLen = d.getUint16(pos + 28, true), name = text.decode(new Uint8Array(buffer, pos + 46, nameLen));
+      if (name === 'gedcom.ged') {
+        if (d.getUint16(pos + 8, true) & 1) return Promise.reject(new Error('it is locked with a password'));
+        var how = d.getUint16(pos + 10, true), size = d.getUint32(pos + 20, true), loc = d.getUint32(pos + 42, true);
+        var data = new Uint8Array(buffer, loc + 30 + d.getUint16(loc + 26, true) + d.getUint16(loc + 28, true), size);
+        if (how === 0) return Promise.resolve(text.decode(data));
+        if (how !== 8) return Promise.reject(new Error('it is packed in a way browsers can\'t open'));
+        if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('this browser is too old to open zipped files. Unzip it and choose gedcom.ged'));
+        return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+      }
+      pos += 46 + nameLen + d.getUint16(pos + 30, true) + d.getUint16(pos + 32, true);
+    }
+  } catch (e) { return Promise.reject(new Error('the zip file is damaged or incomplete')); }
+  return Promise.reject(new Error('there is no gedcom.ged inside it'));
 };
 if (typeof module !== 'undefined') module.exports = GF;
 if (typeof window !== 'undefined') window.GF = GF;

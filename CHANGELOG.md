@@ -2,6 +2,17 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 2.5.0 (not yet released)
+- **Results that can't be shown now hold a person at "To review".** When a search finds private profiles, people who may be living, or more than the 50 loaded, the card says so and asks you to check WikiTree's own search. Before, the person could show as "No match" and be offered for adding. Possibly living results don't hold back someone who lived too long ago to be one of them. People searched in earlier versions can move back to "To review".
+- Reads GEDCOM 7 files, including the zipped kind (.gdz). The zip is unpacked in the browser. In GEDCOM 7 and 5.5.1, Julian dates are read, and dates in the Hebrew or French Republican calendars are shown as written and not used for matching.
+- When the GEDCOM has no birth place, the baptism place is used and labeled "(baptism place)" (WT-264).
+- When the GEDCOM has a person's WikiTree ID, Compare looks it up and matches it if the name, sex, and dates agree. If they don't agree, the profile goes to review. Shared work uses the ID too, and never lists that person as needing a profile (WT-2473).
+- Export progress and Load progress in Compare. The file holds match decisions, sources typed in, and death dates added. It works with the same GEDCOM in another browser. Loading never replaces a match you already made.
+- While you are signed in, searches include private profiles you can see. Decisions about those profiles are never saved or exported, so they are lost when the page closes or you sign out.
+- Shared work's WikiTree search no longer shows people who may be living, and says how many were left out.
+- A clearer outline for keyboard users, darker links on yellow boxes, and corrected help beside the Add button.
+- Requests: one more for each search click when anyone in it has a WikiTree ID in the GEDCOM. Everything else is unchanged. The sheet's script didn't change.
+
 ## 2.4.0 (not yet released)
 - Add a source to the draft's text. Type or paste it on the person's card, above the Add button. It is listed under == Sources == and can be removed. Sources are kept in this browser with the person's other decisions.
 - Added sources count in the same tests as the GEDCOM's own. {{Unsourced}} comes off once there is a source. For pre-1700 people, {{Unsourced}} and the "Pre-1700: source needed" flag in Compare come off only for a source that isn't a family tree. Shared work still looks at the GEDCOM's sources only.

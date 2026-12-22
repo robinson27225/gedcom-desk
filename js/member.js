@@ -5,7 +5,8 @@
 
    Requests: 2 after signing in (confirm the code, read the member's own profile), and the same number each
    time the page opens while signed in (check the sign-in, read the profile). Signing out is 1.
-   Only these requests carry the sign-in. Searches don't, so they never return private profiles. */
+   These requests carry the sign-in, and so do the searches in Compare with WikiTree while someone is signed
+   in, so WikiTree can include private profiles that member may see. Shared work's requests never do. */
 (function () {
   var API = 'https://api.wikitree.com/api.php', KEY = 'gedcomDeskUser', TKEY = 'gedcomDeskTryAs', CFG = window.DESK_CONFIG || {};
   var known = { level: 'family', pre1700: false, pre1500: false };
@@ -29,6 +30,7 @@
     q.appId = 'GEDCOMDesk';
     return fetch(API, { method: 'POST', credentials: 'include', body: new URLSearchParams(q) }).then(function (r) { if (!r.ok) throw new Error('WikiTree answered ' + r.status); return r.json(); });
   }
+  M.post = post;
   function keep(u) { M.user = u; try { if (u) localStorage.setItem(KEY, JSON.stringify(u)); else localStorage.removeItem(KEY); } catch (e) {} }
   function loadInfo() {
     var F = RV.MEMBER_FIELDS;

@@ -139,3 +139,7 @@ details.unlikely > .cand { margin: 0.25rem 0 0.5rem; }
 .inline-form label { font-size: 0.8rem; display: block; }
 .inline-form input { width: 9rem; }
 .inline-form input.short { width: 5rem; }
+
+/* A clear outline for whatever the keyboard is on (2.5.0) */
+.btn:focus-visible, .pick:focus-visible, .sorth:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid var(--wt-dark); outline-offset: 2px; }
+.warn a { color: #006400; }
