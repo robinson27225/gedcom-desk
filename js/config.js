@@ -6,7 +6,7 @@
    results, with a click each, when it could be 1,000 or more).
    VERSION and RELEASED show in the page footer. */
 window.DESK_CONFIG = {
-  VERSION: "2.0.0",
+  VERSION: "2.0.1",
   RELEASED: "Not yet released",
   SEARCH_BATCH: 10,
   DESK_URL: "https://script.google.com/macros/s/AKfycbwdtOUC9AcxET-WMDSMK2bHPmSbV_kn-7rAuLLKLW38nMuxcjAQQQqXo50uvoDgRgWFgw/exec",

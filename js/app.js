@@ -28,7 +28,7 @@
     if (t < 0 || t > (window.innerHeight || 800) - 120) { try { d.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { d.scrollIntoView(); } }
   }
   /* What compare.js shares with this file. It sets UI.onGedcom and UI.onShow. */
-  var UI = window.GDUI = { el: el, link: link, toCard: toCard, showError: showError, livingNote: livingNote, hiddenSearch: hiddenSearch, deathNote: deathNote,
+  var UI = window.GDUI = { el: el, link: link, toCard: toCard, showError: showError, livingNote: livingNote, hiddenSearch: hiddenSearch, deathNote: deathNote, pre1700Text: pre1700Text, pre1700Note: pre1700Note,
     drawHead: drawHead, sortRows: sortRows, colMatch: colMatch, cleanWtid: cleanWtid, today: today, api: function (q) { return wtApi(q); } };
   function showError(msg) { var e = $('error'); e.textContent = msg; e.hidden = !msg; }
 

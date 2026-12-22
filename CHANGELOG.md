@@ -2,6 +2,9 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 2.0.1 (not yet released)
+- Compare with WikiTree flags pre-1700 people whose GEDCOM has no reliable source, by the same rule as Shared work: a "Pre-1700: source needed" chip in the list, a tab, and a warning on their card with a link to Help:Reliable_Sources. The flag goes away once the person is matched to a profile.
+
 ## 2.0.0 (not yet released)
 - Two modes, with buttons at the top. **Compare with WikiTree** is new and opens first. **Shared work** is everything 1.7.1 did: the CC7 comparison, work lists, claiming, and the shared sheet. A GEDCOM loaded in one mode is there in the other, and the page remembers the last mode used.
 - Compare with WikiTree needs only a GEDCOM. A click searches WikiTree for the next 10 people, one request each. The number is SEARCH_BATCH in js/config.js.
