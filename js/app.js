@@ -27,6 +27,9 @@
     var t = d.getBoundingClientRect().top;
     if (t < 0 || t > (window.innerHeight || 800) - 120) { try { d.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { d.scrollIntoView(); } }
   }
+  /* What compare.js shares with this file. It sets UI.onGedcom and UI.onShow. */
+  var UI = window.GDUI = { el: el, link: link, toCard: toCard, showError: showError, livingNote: livingNote, hiddenSearch: hiddenSearch, deathNote: deathNote,
+    drawHead: drawHead, sortRows: sortRows, colMatch: colMatch, cleanWtid: cleanWtid, today: today, api: function (q) { return wtApi(q); } };
   function showError(msg) { var e = $('error'); e.textContent = msg; e.hidden = !msg; }
 
   function focusId() {
@@ -58,7 +61,7 @@
           var n = Object.keys(g.people).length;
           if (!n) { showError('No people were found in that GEDCOM file.'); return; }
           S.ged = g; S.gedName = file.name; S.origDeath = null;
-          $('gedStatus').textContent = file.name + ': ' + n + ' people';
+          $('gedStatus').textContent = $('cmpGedStatus').textContent = file.name + ': ' + n + ' people';
         }
         S.selKey = '';
         rebuild();
@@ -161,6 +164,7 @@
     S.nLiving = S.all ? S.all.length - S.list.length : 0;
     if (S.list) { if (!$('degFrom').dataset.touched) $('degFrom').value = focusId(); computeDegrees(); }
     render();
+    if (S.ged && UI.onGedcom) UI.onGedcom(S.ged, S.gedName);
   }
   var DEATH_KEY = 'gedcomDeskDeaths';
   function deathsAll() { try { return JSON.parse(localStorage.getItem(DEATH_KEY) || '{}') || {}; } catch (e) { return {}; } }
@@ -169,6 +173,11 @@
     var all = deathsAll(), k = S.gedName + '|' + key;
     if (val) all[k] = val; else delete all[k];
     try { localStorage.setItem(DEATH_KEY, JSON.stringify(all)); } catch (e) {}
+  }
+  function deathNote(p, removed) {
+    var ad = addedDeath(p.key); if (!ad) return null;
+    return el('div', { class: 'soft2' }, ['You added the death date ' + (GF.wtDate(ad.date).text || ad.date) + (ad.place ? ' in ' + ad.place : '') + ' on this computer' + (ad.at ? ' on ' + ad.at : '') + '. Add a source for it on WikiTree. ',
+      el('button', { type: 'button', class: 'btn btn-secondary btn-sm', text: 'Remove it', onclick: function () { setDeath(p.key, null); removed(); rebuild(); } })]);
   }
   function applyDeaths() {
     S.origDeath = S.origDeath || {};
@@ -180,14 +189,15 @@
       else { p.death = o.death; p.deathFlag = o.flag; }
     });
   }
-  function hiddenSearch() {
+  /* people: everyone, hidden ones included. shown: called with a person once their death date is added. */
+  function hiddenSearch(people, shown) {
     var box = el('div', { class: 'hiddenfind mt-2' });
     var q = el('input', { type: 'search', class: 'form-control form-control-sm', placeholder: 'Name of someone not shown', 'aria-label': 'Search the people not shown' });
     var res = el('div', { class: 'small', 'aria-live': 'polite' });
     function find() {
       var t = GF.norm(q.value); res.textContent = '';
       if (!t) return;
-      var hits = S.all.filter(function (p) { return p.living && GF.norm(p.name).indexOf(t) >= 0; }).slice(0, 10);
+      var hits = people.filter(function (p) { return p.living && GF.norm(p.name).indexOf(t) >= 0; }).slice(0, 10);
       if (!hits.length) { res.appendChild(el('div', { class: 'muted', text: 'Nobody by that name is hidden.' })); return; }
       hits.forEach(function (p) {
         var d = el('input', { type: 'text', class: 'form-control form-control-sm', placeholder: 'Death date, e.g. 12 Mar 1998', 'aria-label': 'Death date for ' + p.name });
@@ -198,7 +208,7 @@
             var v = d.value.trim();
             if (!/\d{4}/.test(v)) { d.focus(); res.insertBefore(el('div', { class: 'warn', text: 'Type a death date with a year, such as 12 Mar 1998, 1998, or about 1998.' }), res.firstChild); return; }
             setDeath(p.key, { date: v.replace(/^about\s+/i, 'ABT ').replace(/^before\s+/i, 'BEF ').replace(/^after\s+/i, 'AFT '), place: pl.value.trim(), at: today() });
-            S.selKey = p.key; S.filter = 'all'; rebuild(); toCard('detail');
+            shown(p); rebuild();
           } })
         ]));
       });
@@ -283,6 +293,7 @@
   }
 
   function render() {
+    if ($('sharedMode').hidden) return;
     var has = !!S.list;
     $('empty').hidden = has; $('data').hidden = !has;
     if (!has) return;
@@ -291,7 +302,7 @@
     S.list.forEach(function (p) { if (!inDeg(p)) return; if (doneOf(p)) nDone++; else counts[p.status]++; });
     $('nMissing').textContent = counts.missing; $('nPossible').textContent = counts.possible;
     $('nMatch').textContent = counts.match; $('nAll').textContent = S.list.length;
-    var ln = $('livingNote'); ln.textContent = ''; ln.hidden = !S.nLiving; if (S.nLiving) { ln.appendChild(livingNote(S.nLiving)); ln.appendChild(hiddenSearch()); }
+    var ln = $('livingNote'); ln.textContent = ''; ln.hidden = !S.nLiving; if (S.nLiving) { ln.appendChild(livingNote(S.nLiving)); ln.appendChild(hiddenSearch(S.all, function (p) { S.selKey = p.key; S.filter = 'all'; setTimeout(function () { toCard('detail'); }, 0); })); }
 
     var nPre = S.list.filter(function (p) { return inDeg(p) && !doneOf(p) && p.status !== 'match' && p.srcCheck && p.srcCheck.needsSource; }).length;
     var tabs = $('tabs'); tabs.textContent = '';
@@ -363,9 +374,8 @@
       } }));
     }
     d.appendChild(db);
-    var ad = addedDeath(p.key);
-    if (ad) d.appendChild(el('div', { class: 'soft2' }, ['You added the death date ' + (GF.wtDate(ad.date).text || ad.date) + (ad.place ? ' in ' + ad.place : '') + ' on this computer' + (ad.at ? ' on ' + ad.at : '') + '. Add a source for it on WikiTree. ',
-      el('button', { type: 'button', class: 'btn btn-secondary btn-sm', text: 'Remove it', onclick: function () { setDeath(p.key, null); S.selKey = ''; rebuild(); } })]));
+    var ad = deathNote(p, function () { S.selKey = ''; });
+    if (ad) d.appendChild(ad);
     d.appendChild(wtCheckBox(whoFrom(p.sourcer, p.name),
       $('newWtid') ? function (id) { $('newWtid').value = id; $('newWtid').focus(); } : null));
     if (p.living && p.status === 'missing') d.appendChild(el('div', { class: 'warn', text: 'No death is recorded and the birth is less than ' + GF.LIVING_YEARS + ' years ago, so this person may be living. Check WikiTree\'s privacy rules before adding them.' }));
@@ -621,8 +631,28 @@
     if (old) old.textContent = '';
     if (!list) render();
   }
+  /* The two modes: "compare" (Compare with WikiTree, in compare.js) and "shared" (Shared work, in this file).
+     Only the mode on screen may hold a person's Sourcer data, so Sourcer never reads a hidden person. */
+  var MODE_KEY = 'gedcomDeskMode', listsLoaded = false;
+  function showMode(mode) {
+    var shared = mode === 'shared';
+    $('sharedMode').hidden = !shared; $('cmpMode').hidden = shared;
+    $('modeShared').setAttribute('aria-pressed', shared ? 'true' : 'false');
+    $('modeCompare').setAttribute('aria-pressed', shared ? 'false' : 'true');
+    try { localStorage.setItem(MODE_KEY, shared ? 'shared' : 'compare'); } catch (e) {}
+    showError('');
+    if (!shared) {
+      $('detail').textContent = ''; $('wlDetail').textContent = '';
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+      if (UI.onShow) UI.onShow();
+      return;
+    }
+    if (!listsLoaded) { listsLoaded = true; loadLists(); }
+    if ($('wlMode').hidden) render(); else if (!$('wlBody').hidden) wRender();
+  }
   function openWorkList(tab, keepSel) {
     if (!CFG.DESK_URL) return;
+    showMode('shared');
     $('deskNote').hidden = true;
     setMode(true);
     try { history.replaceState(null, '', '#list=' + encodeURIComponent(tab)); } catch (e) {}
@@ -662,6 +692,7 @@
     return out;
   }
   function wRender() {
+    if ($('sharedMode').hidden) return;
     var counts = { Open: 0, Claimed: 0, Created: 0, Skip: 0 };
     W.rows.forEach(function (r) { if (wInDeg(r)) counts[wStatus(r)]++; });
     var shown = counts.Open + counts.Claimed + counts.Created + counts.Skip;
@@ -798,8 +829,11 @@
   $('sendBtn').addEventListener('click', send);
   try { $('who').value = localStorage.getItem('gedcomDeskWho') || ''; } catch (e) {}
   $('Version').textContent = 'GEDCOM Desk v' + (CFG.VERSION || '') + (CFG.RELEASED ? ' (' + CFG.RELEASED + ')' : '');
-  loadLists();
-  render();
-  var hm = /^#list=(.+)$/.exec(location.hash || '');
+  $('modeCompare').addEventListener('click', function () { showMode('compare'); });
+  $('modeShared').addEventListener('click', function () { showMode('shared'); });
+  $('cmpGed').addEventListener('change', function (e) { readFile(e.target, 'ged'); });
+  var hm = /^#list=(.+)$/.exec(location.hash || ''), lastMode = '';
+  try { lastMode = localStorage.getItem(MODE_KEY) || ''; } catch (e) {}
   if (hm) { try { openWorkList(decodeURIComponent(hm[1])); } catch (e) {} }
+  else showMode(lastMode === 'shared' ? 'shared' : 'compare');
 })();

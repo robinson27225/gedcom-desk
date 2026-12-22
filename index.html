@@ -14,11 +14,73 @@
 <header class="kit-header">
   <div class="container-xxl">
     <h1 class="h3 mb-0">GEDCOM Desk</h1>
-    <p class="lead mb-0">Find everyone in a family's GEDCOM who isn't on WikiTree yet, see which relative to add them from, and share the work list with the team in the GEDCOM Desk sheet.</p>
+    <p class="lead mb-0">Compare a family's GEDCOM with WikiTree, review the possible matches, and share the work with a team.</p>
   </div>
 </header>
 
 <main class="container-xxl my-lg-4 my-3">
+  <div class="modes" role="group" aria-label="What to do">
+    <button id="modeCompare" type="button" class="btn mode" aria-pressed="true">Compare with WikiTree</button>
+    <button id="modeShared" type="button" class="btn mode" aria-pressed="false">Shared work</button>
+  </div>
+  <div id="error" class="status red" role="alert" hidden></div>
+
+  <div id="cmpMode">
+    <section class="row g-3 mb-3">
+      <div class="col-lg-5">
+        <div class="form-group-box h-100">
+          <label for="cmpGed" class="form-label">GEDCOM file (.ged)</label>
+          <input id="cmpGed" class="form-control" type="file" accept=".ged,.gedcom,text/plain">
+          <div class="form-text">The family's own export from their tree program. No CC7 file is needed.</div>
+          <div id="cmpGedStatus" class="file-status mt-2">No file yet</div>
+        </div>
+      </div>
+      <div class="col-lg-7">
+        <div class="box green rounded h-100 mb-0">
+          <h2 class="h6 fw-bold">How it works</h2>
+          <ol class="mb-2 ps-3">
+            <li>Load a GEDCOM, then search WikiTree a few people at a time.</li>
+            <li>Pick a person to see their possible matches beside their family in the GEDCOM.</li>
+            <li>Choose Same person or Not the same person for each one.</li>
+          </ol>
+          <p class="mb-0">The file stays in this browser. A search sends that person's name and birth or death date to WikiTree. Nothing on WikiTree is changed.</p>
+        </div>
+      </div>
+    </section>
+    <div id="cmpEmpty" class="empty">Load a GEDCOM file to start. Nothing is searched until you click.</div>
+    <div id="cmpData" hidden>
+      <section class="stats" id="cmpStats" aria-label="Totals"></section>
+      <section class="form-group-box">
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+          <button id="cmpSearch" type="button" class="btn btn-primary"></button>
+          <button id="cmpStop" type="button" class="btn btn-secondary" hidden>Stop</button>
+          <span id="cmpProgress" role="status"></span>
+        </div>
+        <div id="cmpReq" class="form-text"></div>
+      </section>
+      <div id="cmpLiving" class="small text-secondary mb-2" hidden></div>
+      <div class="toolbar">
+        <div id="cmpTabs" class="tabs" role="group" aria-label="Show"></div>
+        <label for="cmpQ" class="visually-hidden">Search names and places</label>
+        <input id="cmpQ" class="form-control" type="search" placeholder="Search names and places">
+      </div>
+      <div class="row g-3">
+        <div class="col-lg-5">
+          <div class="tablebox">
+            <div id="cmpSortNote" class="note small" hidden></div>
+            <table class="table table-hover mb-0 t">
+              <thead><tr id="cmpHead"></tr></thead>
+              <tbody id="cmpRows"></tbody>
+            </table>
+            <div id="cmpNote" class="note"></div>
+          </div>
+        </div>
+        <div class="col-lg-7"><aside id="cmpDetail" class="detail" aria-label="Person and possible matches"></aside></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="sharedMode" hidden>
   <section id="deskListsBox" class="form-group-box mb-lg-4 mb-3" aria-label="Work lists already on the desk">
     <div id="deskNote" class="mb-2" role="status" hidden></div>
     <div id="deskLists"></div>
@@ -85,7 +147,6 @@
     </div>
   </section>
 
-  <div id="error" class="status red" role="alert" hidden></div>
   <div id="empty" class="empty">Load both files to see who still needs a WikiTree profile. The files are read in this browser only. Nothing is sent anywhere until you choose Make work list.</div>
 
   <div id="data" hidden>
@@ -149,16 +210,20 @@
 
   <p class="small text-secondary mt-lg-4 mt-3 mb-0">Matching looks at given names, birth and married surnames (with spelling variants like Meier and Meyer), and birth and death years. "Possible match" means the names are close but a year or spelling differs, so check the profile before adding anyone.</p>
   </div>
+  </div>
 </main>
 
 <footer class="kit-footer">
   <div class="container-xxl d-flex flex-wrap justify-content-between gap-2">
     <span id="Version">GEDCOM Desk</span>
-    <span>Created by <a href="https://www.wikitree.com/wiki/Robinson-27225">Robinson-27225</a>. The files you load stay in this browser. Only a work list you send goes to the GEDCOM Desk sheet.</span>
+    <span>Created by <a href="https://www.wikitree.com/wiki/Robinson-27225">Robinson-27225</a>. Likely and unlikely match rules by <a href="https://www.wikitree.com/wiki/Beacall-6">Ian Beacall</a>, from the WikiTree Browser Extension. The files you load stay in this browser. Searches send a name and date to WikiTree, and only a work list you send goes to the GEDCOM Desk sheet.</span>
   </div>
 </footer>
 <script src="js/config.js"></script>
 <script src="js/core.js"></script>
+<script src="js/wbe-match.js"></script>
+<script src="js/review.js"></script>
 <script src="js/app.js"></script>
+<script src="js/compare.js"></script>
 </body>
 </html>

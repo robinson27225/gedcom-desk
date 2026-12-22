@@ -1,6 +1,10 @@
 # GEDCOM Desk
 
-GEDCOM Desk compares a family's GEDCOM file with a CC7 export from CC7 Views, and lists everyone in the GEDCOM who isn't on WikiTree yet. For each person it shows which relative on WikiTree to add them from, the fields and biography ready to paste, and a page that WikiTree Sourcer can read with Save Person Data.
+GEDCOM Desk has two modes.
+
+**Compare with WikiTree** needs only a GEDCOM file. It searches WikiTree for each person, a few at a time, and shows the possible matches beside the person's family in the GEDCOM. A member decides which are the same person. It never changes anything on WikiTree.
+
+**Shared work** compares a family's GEDCOM file with a CC7 export from CC7 Views, and lists everyone in the GEDCOM who isn't on WikiTree yet. For each person it shows which relative on WikiTree to add them from, the fields and biography ready to paste, and a page that WikiTree Sourcer can read with Save Person Data.
 
 A team can share the work: one person sends a work list to a shared Google Sheet, and everyone opens it in GEDCOM Desk to claim people, mark them done, or skip them. Lists can be filtered by degrees from a WikiTree profile, such as a WikiTree Challenge guest.
 
@@ -8,13 +12,18 @@ It runs at https://apps.wikitree.com/apps/robinson27225/gedcom-desk/
 
 ## Files
 - `index.html`, `css/`, `js/`: the app. Upload these to the Apps server, keeping their folders.
+- `js/core.js` reads the files, `js/app.js` runs Shared work, `js/compare.js` and `js/review.js` run Compare with WikiTree, and `js/wbe-match.js` has the likely and unlikely match rules.
+- `tests/`: automatic checks, run with `node --test`. Don't upload these.
 - `Code.gs.txt`: the Google Apps Script for the shared sheet. See SETUP.txt.
 - `SETUP.txt`: how to set up the sheet and its script, and how to update them.
 - `CHANGELOG.md`: what changed in each version.
 - `sourcer-support/`: the WikiTree Sourcer change that lets Sourcer read GEDCOM Desk (pull request #574 on RobPavey/wikitree-sourcer).
 
 ## Privacy
-The GEDCOM and CC7 files are read in the browser and are not uploaded. People who may be living (no death recorded, and born in the last 100 years) are left out of everything shown, sent, or exported. Only what someone chooses to send as a work list goes to the shared sheet.
+The GEDCOM and CC7 files are read in the browser and are not uploaded. A search sends one person's name and birth or death date to the WikiTree API. Match decisions are saved in the browser as WikiTree IDs. People who may be living (no death recorded, and born in the last 100 years) are left out of everything shown, sent, or exported. Only what someone chooses to send as a work list goes to the shared sheet.
+
+## Credits
+The likely and unlikely match rules, and the idea of showing each match's sources and family, come from Suggested Matches Filters by Ian Beacall in the [WikiTree Browser Extension](https://github.com/wikitree/wikitree-browser-extension) (MIT License).
 
 ## License
 MIT License. See LICENSE.

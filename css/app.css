@@ -107,3 +107,29 @@ h1, h2, h3, h4, h5 { color: var(--wt-dark); }
 tr.colfilters th { padding: 0.25rem; font-weight: normal; background: #f8f9fa; }
 tr.colfilters input { width: 100%; min-width: 0; font-size: 0.8rem; padding: 0.15rem 0.35rem; }
 .sorth span { margin-left: 0.2rem; font-size: 0.75rem; }
+
+/* The two modes, and match review (2.0.0) */
+.modes { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+.mode { border: 1px solid var(--wt-green); background: #fff; color: var(--wt-dark); font-weight: 500; }
+.mode:hover { background: var(--wt-pale); color: var(--wt-dark); }
+.mode[aria-pressed="true"] { background: var(--wt-dark); border-color: var(--wt-dark); color: #fff; }
+.chip.unsearched { background: #eeeeee; color: #555555; }
+.chip.review { background: #ffee99; color: #333333; }
+.chip.matched { background: #ddf3dd; color: #1a6b1a; }
+.chip.none { background: var(--wt-pale); color: var(--wt-dark); }
+.chip.plain { background: #eeeeee; color: #333333; }
+.chip.warned { background: #ffeeee; color: #a30000; }
+.famline { font-size: 0.85rem; overflow-wrap: anywhere; }
+.famline summary { cursor: pointer; }
+.gedbox { background: #f8f8f2; border: 1px solid #dedecb; border-radius: 0.375rem; padding: 0.6rem 0.75rem; }
+.cand { border: 1px solid #dedecb; border-left: 4px solid var(--wt-green); border-radius: 0.375rem; padding: 0.6rem 0.75rem; display: flex; flex-direction: column; gap: 0.3rem; }
+.cand.far { border-left-color: #bbbbaa; }
+.cand.accepted { background: #eeffee; border-color: var(--wt-green); }
+.cand h3 { font-size: 1.05rem; margin: 0; }
+.agrees { color: #1a6b1a; font-size: 0.85rem; }
+details.unlikely > summary { cursor: pointer; padding: 0.25rem 0; }
+details.unlikely > .cand { margin: 0.25rem 0 0.5rem; }
+.inline-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; }
+.inline-form label { font-size: 0.8rem; display: block; }
+.inline-form input { width: 9rem; }
+.inline-form input.short { width: 5rem; }

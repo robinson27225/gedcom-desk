@@ -2,6 +2,19 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 2.0.0 (not yet released)
+- Two modes, with buttons at the top. **Compare with WikiTree** is new and opens first. **Shared work** is everything 1.7.1 did: the CC7 comparison, work lists, claiming, and the shared sheet. A GEDCOM loaded in one mode is there in the other, and the page remembers the last mode used.
+- Compare with WikiTree needs only a GEDCOM. A click searches WikiTree for the next 10 people, one request each. The number is SEARCH_BATCH in js/config.js.
+- Each possible match is shown beside the person's family in the GEDCOM, with its sources (or "no sources" or "unsourced"), parents, spouses, children, and siblings, and what agrees with the GEDCOM. Opening a person with possible matches makes up to 3 requests.
+- Same person and Not the same person record the decision, and the card stays open. Every decision can be undone.
+- Unlikely matches are collapsed, with the reason, and can be rejected together. The rules are from Suggested Matches Filters in the WikiTree Browser Extension, by Ian Beacall (MIT License), plus GEDCOM Desk's own for "about" dates, death dates, and gender. Family that agrees outweighs a different surname, place, or missing birthplace.
+- Accepting a match suggests its parents, spouses, siblings, and children on WikiTree as possible matches for the same relatives in the GEDCOM, without a search.
+- Tabs for To review, Not searched, Matched, No match, and Everyone.
+- Decisions are saved in this browser as WikiTree IDs only, for that GEDCOM file name. They aren't used if the person's name or birth date in the file has changed.
+- Private results are counted and mentioned. People on WikiTree who may be living are counted but not shown, by the same 100-year rule.
+- Work lists are only looked up when Shared work is opened.
+- Tests in tests/, run with "node --test". They need no libraries and aren't uploaded.
+
 ## 1.7.1 (not yet released)
 - Sort by more than one column, in the GEDCOM list and in work lists. Click a header to add it to the sort, for example Died and then Status. A second click reverses that column, and a third takes it off. Small numbers on the headers show the order, and a line above the table says what it is sorted by, with a Clear sorting button.
 - A filter box under each column header keeps only the rows whose text in that column contains what is typed. In Born, Died, and Degrees, a number with <, >, <=, >=, or = compares the year or degree, for example <1700 or <=6. Column filters work together with the tabs and the search box.
