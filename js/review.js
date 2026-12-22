@@ -362,8 +362,9 @@ RV.draft = function (ged, p, target) {
   // With only a family tree behind a pre-1700 person, no source is listed, so the member adds a real one
   var src = p.srcCheck && p.srcCheck.needsSource ? '' : s.sources.map(function (x) { return '* ' + x.replace(/\s*\n\s*/g, ' '); }).join('\n');
   // In the form's Advanced Option, mSources is one box for the whole text, not just the sources.
-  // {{Unsourced}} goes straight above == Biography ==. Pre-1700 people don't get it: they need a source to be added at all.
-  var text = (!p.sourceCount && !(p.srcCheck && p.srcCheck.needsSource) ? RV.unsourced(p) + '\n' : '') + '== Biography ==\n' + bio.trim() + '\n\n== Sources ==\n<references />' + (src ? '\n' + src : '');
+  // {{Unsourced}} goes straight above == Biography ==. Pre-1700 people get it whenever they
+  // have no reliable source, so also when their only sources are family trees (the "source needed" flag).
+  var text = (!p.sourceCount || (p.srcCheck && p.srcCheck.needsSource) ? RV.unsourced(p) + '\n' : '') + '== Biography ==\n' + bio.trim() + '\n\n== Sources ==\n<references />' + (src ? '\n' + src : '');
   var out = [
     ['mFirstName', 'First name', given[0]], ['mMiddleName', 'Middle name', given.slice(1).join(' ')],
     ['mLastNameAtBirth', 'Last name at birth', last], ['mLastNameCurrent', 'Current last name', (p.sex === 'F' && wed[wed.length - 1]) || last],

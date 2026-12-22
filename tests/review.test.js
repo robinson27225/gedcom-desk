@@ -202,10 +202,11 @@ test("the posted person has the shape of WikiTree's own GEDCOM X sample", () => 
   assert.deepEqual([bare.names.length, bare.facts, "gender" in bare], [1, [], false]);
 });
 test("people with no source get {{Unsourced}} above the biography, with up to two places", () => {
-  const g = GF.parseGED("0 HEAD\n0 @A@ INDI\n1 NAME Edward /Duggleby/\n1 SEX M\n1 BIRT\n2 DATE ~1815\n2 PLAC Driffield, Yorkshire, England\n1 DEAT\n2 DATE 1880\n2 PLAC Philadelphia, Pennsylvania, USA\n0 @B@ INDI\n1 NAME Old /Duggleby/\n1 BIRT\n2 DATE 1650\n0 TRLR");
+  const g = GF.parseGED("0 HEAD\n0 @A@ INDI\n1 NAME Edward /Duggleby/\n1 SEX M\n1 BIRT\n2 DATE ~1815\n2 PLAC Driffield, Yorkshire, England\n1 DEAT\n2 DATE 1880\n2 PLAC Philadelphia, Pennsylvania, USA\n0 @B@ INDI\n1 NAME Old /Duggleby/\n1 BIRT\n2 DATE 1650\n0 @C@ INDI\n1 NAME Tree /Duggleby/\n1 BIRT\n2 DATE 1592\n2 PLAC York, England\n1 SOUR Ancestry Family Trees\n0 @D@ INDI\n1 NAME Good /Duggleby/\n1 BIRT\n2 DATE 1592\n1 SOUR Parish register of Driffield\n0 TRLR");
   const text = (k) => Object.fromEntries(RV.draft(g, GF.build(g, []).find((x) => x.key === k), null).map((x) => [x[0], x[2]])).mSources;
   assert.match(text("@A@"), /^\{\{Unsourced\|England\|Pennsylvania\}\}\n== Biography ==\nEdward Duggleby was born about 1815/);
-  assert.match(text("@B@"), /^== Biography ==/);
+  assert.match(text("@B@"), /^\{\{Unsourced\}\}\n== Biography ==/);
+  assert.match(text("@C@"), /^\{\{Unsourced\|England\}\}\n== Biography ==[^*]*$/); assert.match(text("@D@"), /^== Biography ==/);
   assert.deepEqual(["", "Little Driffield", "Boston, MA", "Boston, MA, USA", "York, England, United Kingdom", "Rostock, Germany", "A, 12|3", "USA"].map(RV.unsourcedPlace), ["", "", "", "", "England", "Germany", "", ""]);
   assert.equal(RV.unsourced({ birthPlace: "York, England", deathPlace: "Hull, england" }), "{{Unsourced|England}}");
   assert.equal(RV.addUrl([["mFirstName", "", "Ann"]], 20, "child", true), "https://www.wikitree.com/index.php?title=Special:EditFamily&u=20&appId=GEDCOMDesk&who=child");

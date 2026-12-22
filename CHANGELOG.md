@@ -2,8 +2,11 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 2.3.1 (not yet released)
+- {{Unsourced}} also goes on every pre-1700 person without a reliable source, including people whose only sources are family trees. This is the same test as the "Pre-1700: source needed" flag.
+
 ## 2.3.0 (not yet released)
-- The draft starts with {{Unsourced}} when the GEDCOM has no source for the person, directly above == Biography ==. It names the country or state from the birth place, and from the death place if different, such as {{Unsourced|England|Pennsylvania}}. Pre-1700 people don't get it, because they need a source before they can be added.
+- The draft starts with {{Unsourced}} when the GEDCOM has no source for the person, directly above == Biography ==. It names the country or state from the birth place, and from the death place if different, such as {{Unsourced|England|Pennsylvania}}.
 - The draft has one text with its headings, for the form's Advanced Option. Add also puts it in the address, so the WikiTree Browser Extension can fill in the text box. Very long texts still need copying.
 - For testing: a checkbox under Add sends nothing the Browser Extension can use, to show what WikiTree fills in by itself. It never shows in the live folder.
 
