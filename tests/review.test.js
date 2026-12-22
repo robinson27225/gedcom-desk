@@ -159,11 +159,11 @@ test("who can add whom: unknown means no", () => {
   assert.deepEqual([ok("1650", M("Wiki Genealogist")), ok("1650", M("Wiki Genealogist", 0, 0)), ok("1650", M("Wiki Genealogist", 1, 0)), ok("BEF 1700", M("Wiki Genealogist", 0, 0)), ok("1650", M("Wiki Genealogist", 1, 1), false)], [false, false, true, false, false]);
   assert.deepEqual([ok("1450", M("Wiki Genealogist", 1, 0)), ok("1450", M("Wiki Genealogist", 1, 1)), ok("", M("Wiki Genealogist", 1, 1))], [false, true, false]);
 });
-test("people are added through matched relatives only, and a parent needs a sex", () => {
+test("people are added through matched relatives only, and a parent with no sex is offered as both", () => {
   const ids = { "@I1@": "Schmidt-9", "@I4@": "Schmidt-10" }, to = (p) => RV.addTargets(p, RV.family(ged, p.key), (k) => ids[k]).map((t) => [t.who, t.id]);
   assert.deepEqual(to(P("@I3@")), [["spouse", "Schmidt-9"]]);
   assert.deepEqual(to(P("@I2@")), [["father", "Schmidt-9"]]);
-  assert.deepEqual(to({ ...P("@I2@"), sex: "" }), []);
+  assert.deepEqual(to({ ...P("@I2@"), sex: "" }), [["father", "Schmidt-9"], ["mother", "Schmidt-9"]]);
 });
 test("the draft fills the form's fields and never asks WikiTree to save", () => {
   const g = GF.parseGED("0 HEAD\n0 @A@ INDI\n1 NAME Anna Maria /Duggleby BAPT LITTLE DRIFFIELD/\n1 SEX F\n1 _MARNM Smith\n1 CHR\n2 DATE 3 MAR 1755\n1 DEAT\n2 DATE ABT 1800\n1 SOUR Parish register\n1 FAMS @F@\n0 @B@ INDI\n1 NAME Tom /Smith/\n1 DEAT Y\n1 FAMS @F@\n0 @F@ FAM\n1 HUSB @B@\n1 WIFE @A@\n1 MARR\n2 DATE 5 JUN 1776\n2 PLAC York\n0 TRLR");
@@ -174,4 +174,16 @@ test("the draft fills the form's fields and never asks WikiTree to save", () => 
   for (const k of ["action", "wpEditToken", "editAction"]) assert.equal(k in d, false);
   const bare = RV.draft(ged, P("@I1@"), { who: "child" }).map((x) => x[0]);
   assert.equal(bare.includes("mSources") || bare.includes("mStatus_BirthDate") || bare.includes("mMarriageDate"), false);
+});
+test("the list only says ready when there is a relative to add through", () => {
+  const p = P("@I1@"), t = [{}], no = { level: "family", pre1700: false, pre1500: false }, old = { ...p, birthIso: "1650", srcCheck: { pre1700: true } };
+  assert.deepEqual([RV.addState(p, no, true, t), RV.addState(p, no, true, []), RV.addState({ ...p, birthIso: "", deathIso: "" }, no, true, t)], ["ready", "start", "dates"]);
+  assert.deepEqual([RV.addState(old, no, true, t), RV.addState(old, null, true, t), RV.addState(old, null, false, t)], ["cert", "ready", "cert"]);
+});
+test("the nearest matched person, and who to add first", () => {
+  const g = { a: ["b"], b: ["a", "c"], c: ["b", "d"], d: ["c"] };
+  assert.deepEqual(RV.nearest("a", (k) => g[k], (k) => (k === "d" ? "X-1" : "")), { key: "d", id: "X-1", first: "c", steps: 3 });
+  assert.equal(RV.nearest("a", (k) => g[k], () => ""), null);
+  assert.deepEqual([RV.formDate("~1915"), RV.formDate("~ 1915").status], [{ date: "1915", status: "guess" }, "guess"]);
+  assert.equal(RV.searchParams({ LastNameAtBirth: "X", surnames: ["X"], BirthDate: "~1915" }).BirthDate, "1915");
 });

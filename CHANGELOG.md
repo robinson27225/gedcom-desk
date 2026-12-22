@@ -2,6 +2,13 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 2.1.1 (not yet released)
+- "Ready to create" now means the person can be added through a matched relative. Others say why not: "Reviewed, no relative matched", "Reviewed, no dates", or "Reviewed, needs certification". There is a "No relative matched" tab.
+- Add without a relative opens WikiTree's own page for a new person, so a family with nobody on WikiTree can be started. When someone further out in the GEDCOM is matched, the card names them and who to add first, so the family stays connected.
+- A parent with no sex in the GEDCOM can be added as a father or a mother.
+- Dates written like "~1915" go into the draft as 1915, uncertain. They were left out before.
+- WikiTree's form opens empty for now (tested 2026-12-22), so the card says to copy from the draft, and the draft opens when Add is clicked.
+
 ## 2.1.0 (not yet released)
 - Add people from Compare with WikiTree. The Add button opens WikiTree's add-person form in a new tab with a draft: names, dates, places, sex, marriage (for a spouse), biography, sources, and an explanation. GEDCOM Desk never sends the form's save instruction. The member reviews and saves. One request for each click.
 - Nobody can be added until the possible matches for them and their close family (parents, siblings, spouses, children) are reviewed. The card lists who is still to review and can search for them. New "Ready to create" tab and chip.

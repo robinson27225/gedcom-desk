@@ -286,22 +286,45 @@ RV.cantAdd = function (p, member, allowPre1700) {
 };
 
 /* The matched relatives a person can be added to. who is what Special:EditFamily calls the new person:
-   child, spouse, sibling, father, or mother. A parent with no gender in the GEDCOM can't be placed. */
+   child, spouse, sibling, father, or mother. A parent with no gender in the GEDCOM is offered as both. */
 RV.addTargets = function (p, fam, acceptedId) {
-  var out = [], used = {}, parent = p.sex === 'M' ? 'father' : p.sex === 'F' ? 'mother' : '';
-  var WHO = { father: 'child', mother: 'child', spouse: 'spouse', child: parent, sibling: 'sibling' };
+  var out = [], used = {}, parent = p.sex === 'M' ? ['father'] : p.sex === 'F' ? ['mother'] : ['father', 'mother'];
+  var WHO = { father: ['child'], mother: ['child'], spouse: ['spouse'], child: parent, sibling: ['sibling'] };
   ['father', 'mother', 'spouse', 'child', 'sibling'].forEach(function (role) {
     fam[role].forEach(function (r) {
-      var id = r.living ? '' : acceptedId(r.key); if (!id || !WHO[role] || used[id]) return;
-      used[id] = true; out.push({ who: WHO[role], id: id, key: r.key, name: r.name });
+      var id = r.living ? '' : acceptedId(r.key); if (!id || used[id]) return;
+      used[id] = true; WHO[role].forEach(function (w) { out.push({ who: w, id: id, key: r.key, name: r.name }); });
     });
   });
   return out;
 };
+/* What the list says about someone with no match whose family is reviewed: 'ready' only when the card can
+   offer Add through a relative. 'start': nobody close is matched. 'dates': no year. 'cert': this member is
+   known not to have the certification, or pre-1700 adding is off. */
+RV.addState = function (p, member, allowPre1700, targets) {
+  if (!GF.year(p.birthIso) && !GF.year(p.deathIso)) return 'dates';
+  if (RV.isPre1700(p) && (!allowPre1700 || (member && member.level && member[p.pre1500 ? 'pre1500' : 'pre1700'] === false))) return 'cert';
+  return targets.length ? 'ready' : 'start';
+};
+/* The closest matched person in the GEDCOM, and who to add first to get there. next(key) lists the keys of
+   a person's close relatives, leaving out anyone who may be living. Returns null when nobody is connected. */
+RV.nearest = function (key, next, acceptedId) {
+  var from = {}, queue = [key], i, k; from[key] = '';
+  for (i = 0; i < queue.length; i++) {
+    k = queue[i];
+    if (i && acceptedId(k)) {
+      var steps = 0, x = k; while (x !== key) { steps++; x = from[x]; }
+      return { key: k, id: acceptedId(k), first: from[k], steps: steps };
+    }
+    next(k).forEach(function (n) { if (!(n in from)) { from[n] = k; queue.push(n); } });
+  }
+  return null;
+};
 /* "before 3 Mar 1855" becomes { date: '3 Mar 1855', status: 'before' }, in the form's own words. An exact
    date gets no status, so the member says whether it is certain. A date that can't be read is left out. */
 RV.formDate = function (text) {
-  var m = /^(?:(about|before|after) )?((?:\d{1,2} )?(?:[A-Z][a-z]{2} )?\d{4})$/.exec(text || '');
+  // Some programs write "~1915" for about 1915
+  var m = /^(?:(about|before|after) )?((?:\d{1,2} )?(?:[A-Z][a-z]{2} )?\d{4})$/.exec(String(text || '').replace(/^~\s*/, 'about '));
   return m ? { date: m[2], status: { about: 'guess', before: 'before', after: 'after' }[m[1]] || '' } : { date: '', status: '' };
 };
 /* The draft for WikiTree's add-person form: [field name, label, value], without the empty ones.
@@ -314,7 +337,7 @@ RV.draft = function (ged, p, target) {
   var wed = s.name.married.map(function (x) { return RV.surname(x).name; }).filter(Boolean);
   var b = RV.formDate(s.birth.date), d = RV.formDate(s.death.date), last = who.LastNameAtBirth;
   var clean = (s.name.given + ' ' + last).trim();
-  var bio = p.bio.split('\n\n== Sources ==')[0].replace('== Biography ==\n', '');
+  var bio = p.bio.split('\n\n== Sources ==')[0].replace('== Biography ==\n', '').replace(/ in ~\s*(?=\d)/g, ' about ');
   if (p.name && bio.indexOf(p.name) === 0) bio = clean + bio.slice(p.name.length);
   // With only a family tree behind a pre-1700 person, the box stays empty so the member adds a real source
   var src = p.srcCheck && p.srcCheck.needsSource ? '' : s.sources.map(function (x) { return '* ' + x.replace(/\s*\n\s*/g, ' '); }).join('\n');

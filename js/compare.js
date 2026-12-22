@@ -6,7 +6,7 @@
    - Opening a person with possible matches: up to 3 getPeople requests (profiles, sources, family).
    - Check a WikiTree ID, or give the ID of someone just added: one getPeople request, then the same as
      opening the person.
-   - Add: one getPeople request for the relative. The draft then goes to WikiTree's add-person form in a new
+   - Add: one getPeople request for the relative, or none when adding someone without a relative. The draft then goes to WikiTree's add-person form in a new
      tab, where the member reviews and saves it. Nothing here saves to WikiTree.
    Signing in is in member.js. */
 (function () {
@@ -38,8 +38,13 @@
   function famOf(p) { return C.fam[p.key] || (C.fam[p.key] = RV.family(C.ged, p.key)); }
   // Which close relatives still need searching or reviewing before this person can be added
   function gateOf(p) { return RV.gate(famOf(p), function (k) { return RV.status(C.recs[k]); }, function (k) { var q = person(k); return !!q && searchable(q); }); }
-  function isReady(p) { return statusOf(p) === 'none' && gateOf(p).ready; }
-  function chipOf(p) { var s = statusOf(p); return s !== 'none' ? [s, LABEL[s]] : isReady(p) ? ['ready', 'Ready to create'] : ['none', 'No match, family to review']; }
+  function acceptedId(k) { return (C.recs[k] || {}).a || ''; }
+  function targetsOf(p) { return RV.addTargets(p, famOf(p), acceptedId); }
+  var PRE1700_OK = CFG.ADD_PRE1700 !== false;
+  // '' while the person or their family still needs reviewing, then one of the RV.addState words
+  function addState(p) { return statusOf(p) === 'none' && gateOf(p).ready ? RV.addState(p, GDM.member(), PRE1700_OK, targetsOf(p)) : ''; }
+  var ADDCHIP = { ready: ['ready', 'Ready to create'], start: ['none', 'Reviewed, no relative matched'], dates: ['none', 'Reviewed, no dates'], cert: ['none', PRE1700_OK ? 'Reviewed, needs certification' : 'Reviewed, can\'t be added here'], '': ['none', 'No match, family to review'] };
+  function chipOf(p) { var s = statusOf(p); return s !== 'none' ? [s, LABEL[s]] : ADDCHIP[addState(p)]; }
 
   UI.onGedcom = function (ged, name) {
     var changed = ged !== C.ged;
@@ -252,7 +257,7 @@
     tab = tab || C.filter;
     var q = C.query.toLowerCase().trim();
     var out = C.list.filter(function (p) {
-      if (tab === 'ready' ? !isReady(p) : tab === 'pre1500' ? !p.pre1500 : tab === 'pre1700' ? !needsSource(p) : tab !== 'all' && statusOf(p) !== tab) return false;
+      if (tab === 'ready' || tab === 'start' ? addState(p) !== tab : tab === 'pre1500' ? !p.pre1500 : tab === 'pre1700' ? !needsSource(p) : tab !== 'all' && statusOf(p) !== tab) return false;
       if (q && (p.name + ' ' + p.birthPlace + ' ' + p.deathPlace + ' ' + wtText(p)).toLowerCase().indexOf(q) < 0) return false;
       for (var k in C.colf) if (C.colf[k] && TEXT[k] && !UI.colMatch(TEXT[k](p), NUM[k] ? NUM[k](p) : null, C.colf[k])) return false;
       return true;
@@ -281,14 +286,15 @@
 
     var tabs = $('cmpTabs'); tabs.textContent = '';
     var nPre = C.list.filter(needsSource).length;
-    var nReady = C.list.filter(isReady).length;
-    if (!nReady && C.filter === 'ready') C.filter = 'none';
+    var nAdd = { ready: 0, start: 0 }; C.list.forEach(function (p) { nAdd[addState(p)]++; });
+    if (nAdd[C.filter] === 0) C.filter = 'none';
     var nPre15 = C.list.filter(function (p) { return p.pre1500; }).length;
     if ((!nPre && C.filter === 'pre1700') || (!nPre15 && C.filter === 'pre1500')) C.filter = 'all';
     var defs = [['review', 'To review', n.review], ['unsearched', 'Not searched', n.unsearched], ['matched', 'Matched', n.matched], ['none', 'No match', n.none], ['all', 'Everyone', C.list.length]];
     if (nPre) defs.splice(4, 0, ['pre1700', 'Pre-1700, source needed', nPre]);
-    if (nReady) defs.splice(4, 0, ['ready', 'Ready to create', nReady]);
-    if (nPre15) defs.splice(nReady ? 5 : 4, 0, ['pre1500', 'Pre-1500', nPre15]);
+    if (nPre15) defs.splice(4, 0, ['pre1500', 'Pre-1500', nPre15]);
+    if (nAdd.start) defs.splice(4, 0, ['start', 'No relative matched', nAdd.start]);
+    if (nAdd.ready) defs.splice(4, 0, ['ready', 'Ready to create', nAdd.ready]);
     defs.forEach(function (t) {
       tabs.appendChild(el('button', { type: 'button', class: 'btn btn-sm tab', 'aria-pressed': C.filter === t[0] ? 'true' : 'false', text: t[1] + ' (' + t[2] + ')', onclick: function () { C.filter = t[0]; render(); } }));
     });
@@ -405,14 +411,19 @@
         if (RV.isPrivate(pr)) throw plain('WikiTree didn\'t return ' + t.id + ', so there is nobody to add them to. The profile may be private now.');
         if ((t.who === 'father' || t.who === 'mother') && has !== 0 && has !== '0' && has !== undefined) throw plain(t.id + ' already has a ' + t.who + ' on WikiTree, or a private one. Open ' + t.id + ' and check them before adding anyone.');
         if (C.ged !== ged || tab.closed) return;
-        var f = el('form', { method: 'POST', target: name, action: 'https://www.wikitree.com/index.php?title=Special:EditFamily&u=' + encodeURIComponent(pr.Id) + '&who=' + t.who + '&appId=GEDCOMDesk' });
-        f.hidden = true;
-        RV.draft(ged, p, t).forEach(function (x) { var i = el('textarea', { name: x[0] }); i.value = x[2]; f.appendChild(i); });
-        document.body.appendChild(f); f.submit(); f.remove();
-        C.sent[p.key] = true;
+        postDraft(p, t, name, 'https://www.wikitree.com/index.php?title=Special:EditFamily&u=' + encodeURIComponent(pr.Id) + '&who=' + t.who + '&appId=GEDCOMDesk');
       }).catch(function (err) { try { tab.close(); } catch (e) {} throw err; });
     });
   }
+  function postDraft(p, t, target, action) {
+    var f = el('form', { method: 'POST', target: target, action: action }); f.hidden = true;
+    RV.draft(C.ged, p, t).forEach(function (x) { var i = el('textarea', { name: x[0] }); i.value = x[2]; f.appendChild(i); });
+    document.body.appendChild(f); f.submit(); f.remove();
+    C.sent[p.key] = true; C.open[p.key + '|draft'] = true;
+  }
+  /* Someone with no matched relative. With no "u" or "who", Special:EditFamily is WikiTree's own page for
+     adding a new person: its Add menu links there. No API request is needed. */
+  function addAlone(p) { C.err = ''; postDraft(p, null, '_blank', 'https://www.wikitree.com/wiki/Special:EditFamily?appId=GEDCOMDesk'); render(); }
   function recordNew(p, id) {
     oneRequest(p, function () {
       return profileById(id).then(function (pr) {
@@ -439,27 +450,31 @@
         b.disabled = C.busy; box.appendChild(el('div', null, [b]));
       }
     } else {
-      box.appendChild(el('div', { text: g.checked ? 'Ready to create: ' + (g.checked === 1 ? 'the 1 close relative has' : 'the ' + g.checked + ' close relatives have') + ' been reviewed.' : 'Ready to create: there are no close relatives to review.' }));
+      box.appendChild(el('div', { text: g.checked ? 'Reviewed: ' + (g.checked === 1 ? 'the 1 close relative has' : 'the ' + g.checked + ' close relatives have') + ' been reviewed.' : 'Reviewed: there are no close relatives to review.' }));
       addButtons(p, box);
     }
     if (cant.length) box.appendChild(el('div', { class: 'sub', text: 'Not checked: ' + cant.join(', and ') + '.' }));
     return box;
   }
   function addButtons(p, box) {
-    var why = RV.cantAdd(p, GDM.member(), (window.DESK_CONFIG || {}).ADD_PRE1700 !== false);
+    var why = RV.cantAdd(p, GDM.member(), PRE1700_OK);
     if (why) { box.appendChild(el('div', { class: 'soft2', text: why })); return; }
-    var fam = famOf(p), to = RV.addTargets(p, fam, function (k) { return (C.recs[k] || {}).a; });
+    var to = targetsOf(p);
     if (!to.length) {
-      var sexless = p.sex !== 'M' && p.sex !== 'F' && fam.child.some(function (r) { return (C.recs[r.key] || {}).a; });
-      box.appendChild(el('div', { class: 'soft2', text: sexless ? 'The GEDCOM doesn\'t give this person\'s sex, so GEDCOM Desk can\'t tell whether to add them as a father or a mother.' : 'WikiTree adds people through a relative, and none of this person\'s close family is matched to a profile yet. Start with someone whose relative is matched, and work outward.' })); return;
+      var near = RV.nearest(p.key, function (k) { var q = person(k), f = famOf(q), out = []; RV.ROLES.forEach(function (r) { f[r].forEach(function (x) { if (person(x.key)) out.push(x.key); }); }); return out; }, acceptedId);
+      if (near) {
+        var first = person(near.first), rel = person(near.key);
+        box.appendChild(el('div', { class: 'soft2' }, ['None of their close family is matched yet. The closest matched person is ' + rel.name + ' (', link(wtUrl(near.id), near.id), '), ' + near.steps + ' steps away. To keep the family connected, start with ', el('button', { type: 'button', class: 'pick', text: first.name, onclick: function () { pick(first); } }), ' and work back to this person.']));
+      } else box.appendChild(el('div', { class: 'soft2', text: 'Nobody this person is connected to in the GEDCOM is matched yet. If the family isn\'t on WikiTree, add one person without a relative, then add the rest through them.' }));
+      box.appendChild(el('div', null, [btn('Add without a relative ↗', near ? 'btn-secondary' : 'btn-primary', function () { addAlone(p); }, 'Add ' + p.name + ' without a relative, in a new tab')]));
     }
-    box.appendChild(el('div', { class: 'd-flex flex-wrap gap-2' }, to.map(function (t, i) {
+    if (to.length) box.appendChild(el('div', { class: 'd-flex flex-wrap gap-2' }, to.map(function (t, i) {
       var b = btn('Add as ' + t.who + ' of ' + t.id + ' ↗', i ? 'btn-secondary' : 'btn-primary', function () { sendDraft(p, t); }, 'Add as ' + t.who + ' of ' + t.name + ', ' + t.id + ', in a new tab');
       b.disabled = C.busy; return b;
     })));
-    box.appendChild(el('div', { class: 'sub', text: 'This opens WikiTree\'s add-person form in a new tab. Check every field there. Nothing is saved until you save it on WikiTree. If the form opens empty, copy from the draft below.' }));
+    box.appendChild(el('div', { class: 'sub', text: 'This opens WikiTree\'s add-person form in a new tab. WikiTree doesn\'t fill the form in from the draft yet, so copy the fields from below. Nothing is saved until you save it on WikiTree.' }));
     box.appendChild(fold(p.key + '|draft', '', ['See the draft'], function () {
-      return RV.draft(C.ged, p, to[0]).filter(function (x) { return x[1]; }).map(function (x) {
+      return RV.draft(C.ged, p, to[0] || null).filter(function (x) { return x[1]; }).map(function (x) {
         if (x[0] !== 'mBioWithoutSources' && x[0] !== 'mSources') return el('div', { class: 'famline' }, [el('strong', { text: x[1] + ': ' }), x[0].indexOf('mStatus') === 0 ? { guess: 'uncertain', before: 'before this date', after: 'after this date' }[x[2]] : x[2]]);
         var t = el('textarea', { class: 'form-control form-control-sm', readonly: '', rows: '4', 'aria-label': x[1] }); t.value = x[2];
         return el('div', { class: 'famline' }, [el('strong', { text: x[1] + ':' }), t]);
