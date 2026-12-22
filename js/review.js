@@ -327,6 +327,26 @@ RV.formDate = function (text) {
   var m = /^(?:(about|before|after) )?((?:\d{1,2} )?(?:[A-Z][a-z]{2} )?\d{4})$/.exec(String(text || '').replace(/^~\s*/, 'about '));
   return m ? { date: m[2], status: { about: 'guess', before: 'before', after: 'after' }[m[1]] || '' } : { date: '', status: '' };
 };
+/* The {{Unsourced}} box, with the country or state when the GEDCOM gives one. The template's page says: "it's
+   best to enter a country, state, province or other place name. The template can support one or two parameters".
+   The birth place comes first, then the death place if it is somewhere else. The place is the last part, or the
+   part before it when that is a whole country the state or nation says better (Pennsylvania, England). A place
+   with one part could be a village, and short ones are abbreviations, so those are left out. */
+RV.WIDE = /^(u\.? ?s\.?( ?a\.?)?|united states( of america)?|america|u\.? ?k\.?|united kingdom|great britain|british (colonial )?america|colonial america)$/i;
+RV.unsourcedPlace = function (place) {
+  var parts = String(place || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean), n = parts.length;
+  if (n > 1 && RV.WIDE.test(parts[n - 1])) parts.pop();
+  else if (n < 2) return '';
+  var x = parts[parts.length - 1];
+  return x.length > 3 && !/[\d|{}[\]<>=?]/.test(x) ? x : '';
+};
+RV.unsourced = function (p) {
+  var a = RV.unsourcedPlace(p.birthPlace), b = RV.unsourcedPlace(p.deathPlace), out = ['Unsourced'];
+  if (a) out.push(a);
+  if (b && b.toLowerCase() !== a.toLowerCase()) out.push(b);
+  return '{{' + out.join('|') + '}}';
+};
+
 /* The draft for WikiTree's add-person form: [field name, label, value], without the empty ones.
    The names are the form's own, from the saved copy of Special:EditFamily in WikiTree Sourcer's tests
    (thomas-78801_add_child_2025.html) and from Sourcer's wikitree_content.js. They label the draft on
@@ -339,8 +359,11 @@ RV.draft = function (ged, p, target) {
   var clean = (s.name.given + ' ' + last).trim();
   var bio = p.bio.split('\n\n== Sources ==')[0].replace('== Biography ==\n', '').replace(/ in ~\s*(?=\d)/g, ' about ');
   if (p.name && bio.indexOf(p.name) === 0) bio = clean + bio.slice(p.name.length);
-  // With only a family tree behind a pre-1700 person, the box stays empty so the member adds a real source
+  // With only a family tree behind a pre-1700 person, no source is listed, so the member adds a real one
   var src = p.srcCheck && p.srcCheck.needsSource ? '' : s.sources.map(function (x) { return '* ' + x.replace(/\s*\n\s*/g, ' '); }).join('\n');
+  // In the form's Advanced Option, mSources is one box for the whole text, not just the sources.
+  // {{Unsourced}} goes straight above == Biography ==. Pre-1700 people don't get it: they need a source to be added at all.
+  var text = (!p.sourceCount && !(p.srcCheck && p.srcCheck.needsSource) ? RV.unsourced(p) + '\n' : '') + '== Biography ==\n' + bio.trim() + '\n\n== Sources ==\n<references />' + (src ? '\n' + src : '');
   var out = [
     ['mFirstName', 'First name', given[0]], ['mMiddleName', 'Middle name', given.slice(1).join(' ')],
     ['mLastNameAtBirth', 'Last name at birth', last], ['mLastNameCurrent', 'Current last name', (p.sex === 'F' && wed[wed.length - 1]) || last],
@@ -352,7 +375,7 @@ RV.draft = function (ged, p, target) {
     var F = Object.values(ged.fams).filter(function (f) { return (f.husb === p.key && f.wife === target.key) || (f.wife === p.key && f.husb === target.key); })[0];
     if (F) out.push(['mMarriageDate', 'Marriage date', RV.formDate(GF.sourcerDate(F.marr.date, 'MARR')).date], ['mMarriageLocation', 'Marriage place', F.marr.place]);
   }
-  out.push(['useAdvancedSources', '', '1'], ['mBioWithoutSources', 'Biography', bio], ['mSources', 'Sources', src], ['wpSummary', 'Explanation', 'Drafted in GEDCOM Desk from a GEDCOM file.']);
+  out.push(['mSources', 'Text', text], ['wpSummary', 'Explanation', 'Drafted in GEDCOM Desk from a GEDCOM file.']);
   return out.filter(function (f) { return f[2]; });
 };
 
@@ -389,16 +412,17 @@ RV.gedcomx = function (draft) {
    The WikiTree Browser Extension reads two things from the address (its usability_tweaks folder):
    - WBEaction=Add moves past the Create, Connect, or Remove page to "Enter basic data". It needs the
      member's "Replace Add/Remove/Replace links with Add, Remove, Connect links" option.
-   - The form's field names fill in the form. It has no field for the biography or the marriage.
+   - The form's field names fill in the form. It has no field for the marriage.
    Neither saves anything. Without the extension, WikiTree ignores both.
    "who" stays last, because WikiTree Sourcer reads everything after it as the relationship. */
 RV.URL_FIELDS = ['mFirstName', 'mMiddleName', 'mLastNameAtBirth', 'mLastNameCurrent', 'mGender', 'mBirthDate', 'mStatus_BirthDate', 'mBirthLocation', 'mDeathDate', 'mStatus_DeathDate', 'mDeathLocation', 'mSources'];
 RV.MAX_URL = 4000;
-RV.addUrl = function (draft, relId, who) {
-  var url = relId ? 'https://www.wikitree.com/index.php?title=Special:EditFamily&u=' + encodeURIComponent(relId) + '&appId=GEDCOMDesk&WBEaction=Add' : 'https://www.wikitree.com/wiki/Special:EditFamily?appId=GEDCOMDesk';
-  draft.forEach(function (f) {
+// plain: leave out everything the extension reads, to test what WikiTree does with the posted person alone
+RV.addUrl = function (draft, relId, who, plain) {
+  var url = relId ? 'https://www.wikitree.com/index.php?title=Special:EditFamily&u=' + encodeURIComponent(relId) + '&appId=GEDCOMDesk' + (plain ? '' : '&WBEaction=Add') : 'https://www.wikitree.com/wiki/Special:EditFamily?appId=GEDCOMDesk';
+  if (!plain) draft.forEach(function (f) {
     var add = '&' + f[0] + '=' + encodeURIComponent(f[2]);
-    // Very long sources are left for copying, so the address stays short enough for WikiTree to accept
+    // A very long text is left for copying, so the address stays short enough for WikiTree to accept
     if (RV.URL_FIELDS.indexOf(f[0]) >= 0 && url.length + add.length < RV.MAX_URL) url += add;
   });
   return url + (relId ? '&who=' + who : '');

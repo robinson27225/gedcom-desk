@@ -170,10 +170,10 @@ test("the draft fills the form's fields and never asks WikiTree to save", () => 
   const p = GF.build(g, []).find((x) => x.key === "@A@"), d = Object.fromEntries(RV.draft(g, p, { who: "spouse", key: "@B@", id: "Smith-1" }).map((x) => [x[0], x[2]]));
   assert.deepEqual([d.mFirstName, d.mMiddleName, d.mLastNameAtBirth, d.mLastNameCurrent, d.mGender], ["Anna", "Maria", "Duggleby", "Smith", "Female"]);
   assert.deepEqual([d.mBirthDate, d.mStatus_BirthDate, d.mDeathDate, d.mStatus_DeathDate, d.mMarriageDate, d.mMarriageLocation], ["3 Mar 1755", "before", "1800", "guess", "5 Jun 1776", "York"]);
-  assert.match(d.mBioWithoutSources, /^Anna Maria Duggleby was baptized on 3 Mar 1755/); assert.equal(d.mSources, "* Parish register");
+  assert.match(d.mSources, /^== Biography ==\nAnna Maria Duggleby was baptized on 3 Mar 1755[^=]*\n\n== Sources ==\n<references \/>\n\* Parish register$/);
   for (const k of ["action", "wpEditToken", "editAction"]) assert.equal(k in d, false);
   const bare = RV.draft(ged, P("@I1@"), { who: "child" }).map((x) => x[0]);
-  assert.equal(bare.includes("mSources") || bare.includes("mStatus_BirthDate") || bare.includes("mMarriageDate"), false);
+  assert.equal(bare.includes("mStatus_BirthDate") || bare.includes("mMarriageDate"), false);
 });
 test("the list only says ready when there is a relative to add through", () => {
   const p = P("@I1@"), t = [{}], no = { level: "family", pre1700: false, pre1500: false }, old = { ...p, birthIso: "1650", srcCheck: { pre1700: true } };
@@ -188,9 +188,9 @@ test("the nearest matched person, and who to add first", () => {
   assert.equal(RV.searchParams({ LastNameAtBirth: "X", surnames: ["X"], BirthDate: "~1915" }).BirthDate, "1915");
 });
 test("the add-person address skips to the form, fills it, and stays readable to Sourcer", () => {
-  const u = new URL(RV.addUrl([["mFirstName", "", "Ann & Co"], ["mBioWithoutSources", "", "b"], ["wpSummary", "", "s"], ["mSources", "", "x".repeat(5000)], ["mGender", "", "Female"]], 20, "child"));
+  const u = new URL(RV.addUrl([["mFirstName", "", "Ann & Co"], ["wpSummary", "", "s"], ["mSources", "", "x".repeat(5000)], ["mGender", "", "Female"]], 20, "child"));
   assert.deepEqual([u.pathname, u.searchParams.get("title"), u.searchParams.get("u"), u.searchParams.get("WBEaction"), u.searchParams.get("mFirstName"), u.searchParams.get("mGender")], ["/index.php", "Special:EditFamily", "20", "Add", "Ann & Co", "Female"]);
-  assert.match(u.href, /&who=child$/); assert.equal(/mBio|wpSummary|mSources|action=save/.test(u.href), false);
+  assert.match(u.href, /&who=child$/); assert.equal(/wpSummary|mSources|action=save/.test(u.href), false);
   assert.equal(RV.addUrl([], "", null), "https://www.wikitree.com/wiki/Special:EditFamily?appId=GEDCOMDesk");
 });
 test("the posted person has the shape of WikiTree's own GEDCOM X sample", () => {
@@ -200,4 +200,13 @@ test("the posted person has the shape of WikiTree's own GEDCOM X sample", () => 
     facts: [{ type: X + "Birth", date: { original: "23 Jun 1850" }, place: { original: "Rostock" } }, { type: X + "Death", date: { original: "1910" } }] }] });
   const bare = RV.gedcomx([["mFirstName", "", "Ann"], ["mLastNameAtBirth", "", "Lee"], ["mLastNameCurrent", "", "Lee"]]).persons[0];
   assert.deepEqual([bare.names.length, bare.facts, "gender" in bare], [1, [], false]);
+});
+test("people with no source get {{Unsourced}} above the biography, with up to two places", () => {
+  const g = GF.parseGED("0 HEAD\n0 @A@ INDI\n1 NAME Edward /Duggleby/\n1 SEX M\n1 BIRT\n2 DATE ~1815\n2 PLAC Driffield, Yorkshire, England\n1 DEAT\n2 DATE 1880\n2 PLAC Philadelphia, Pennsylvania, USA\n0 @B@ INDI\n1 NAME Old /Duggleby/\n1 BIRT\n2 DATE 1650\n0 TRLR");
+  const text = (k) => Object.fromEntries(RV.draft(g, GF.build(g, []).find((x) => x.key === k), null).map((x) => [x[0], x[2]])).mSources;
+  assert.match(text("@A@"), /^\{\{Unsourced\|England\|Pennsylvania\}\}\n== Biography ==\nEdward Duggleby was born about 1815/);
+  assert.match(text("@B@"), /^== Biography ==/);
+  assert.deepEqual(["", "Little Driffield", "Boston, MA", "Boston, MA, USA", "York, England, United Kingdom", "Rostock, Germany", "A, 12|3", "USA"].map(RV.unsourcedPlace), ["", "", "", "", "England", "Germany", "", ""]);
+  assert.equal(RV.unsourced({ birthPlace: "York, England", deathPlace: "Hull, england" }), "{{Unsourced|England}}");
+  assert.equal(RV.addUrl([["mFirstName", "", "Ann"]], 20, "child", true), "https://www.wikitree.com/index.php?title=Special:EditFamily&u=20&appId=GEDCOMDesk&who=child");
 });

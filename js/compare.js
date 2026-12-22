@@ -416,7 +416,7 @@
     });
   }
   function postDraft(p, t, target, relId) {
-    var draft = RV.draft(C.ged, p, t), f = el('form', { method: 'POST', target: target, action: RV.addUrl(draft, relId, t && t.who) }); f.hidden = true;
+    var draft = RV.draft(C.ged, p, t), f = el('form', { method: 'POST', target: target, action: RV.addUrl(draft, relId, t && t.who, GDM.testing && C.plain) }); f.hidden = true;
     var i = el('textarea', { name: 'data' }); i.value = JSON.stringify(RV.gedcomx(draft)); f.appendChild(i);
     document.body.appendChild(f); f.submit(); f.remove();
     C.sent[p.key] = true; C.open[p.key + '|draft'] = true;
@@ -472,14 +472,18 @@
       var b = btn('Add as ' + t.who + ' of ' + t.id + ' ↗', i ? 'btn-secondary' : 'btn-primary', function () { sendDraft(p, t); }, 'Add as ' + t.who + ' of ' + t.name + ', ' + t.id + ', in a new tab');
       b.disabled = C.busy; return b;
     })));
-    box.appendChild(el('div', { class: 'sub', text: 'This opens WikiTree\'s add-person form in a new tab and sends the names, sex, dates, and places. Check them there, and copy the rest from the draft: the biography, sources, any marriage, and whether a date is uncertain. Nothing is saved until you save it on WikiTree.' }));
+    box.appendChild(el('div', { class: 'sub', text: 'This opens WikiTree\'s add-person form in a new tab and sends the names, sex, dates, and places. The WikiTree Browser Extension may also fill in the text and uncertain dates. Check everything there, and copy what is missing from the draft. Nothing is saved until you save it on WikiTree.' }));
     box.appendChild(fold('wbehelp', 'sub', ['The form opens empty, or on the wrong page?'], function () {
-      return [el('div', { text: 'WikiTree\'s form may not take the details yet. The WikiTree Browser Extension can help, in its options under Usability Tweaks. To go straight to Enter basic data, turn on "Replace Add/Remove/Replace links with Add, Remove, Connect links". To fill in the form, turn on "Fill in the form from the page\'s address". That one is new, so if it isn\'t listed, your version doesn\'t have it yet. Without the extension, choose Create and Continue, then copy from the draft. Always copy the biography and any marriage from the draft.' })];
+      return [el('div', { text: 'WikiTree\'s form may not take the details yet. The WikiTree Browser Extension can help, in its options under Usability Tweaks. To go straight to Enter basic data, turn on "Replace Add/Remove/Replace links with Add, Remove, Connect links". To fill in the form, turn on "Fill in the form from the page\'s address". That one is new, so if it isn\'t listed, your version doesn\'t have it yet. Without the extension, choose Create and Continue, then copy from the draft. Always copy any marriage from the draft. The draft\'s text is the whole text, with headings, so the form needs one big text box. If you see "Advanced Option: Switch to Text Editing", click it first, then paste the text.' })];
     }));
+    if (GDM.testing) {
+      var only = el('input', { type: 'checkbox', id: 'cmpPlain', class: 'form-check-input', onchange: function () { C.plain = only.checked; } }); only.checked = !!C.plain;
+      box.appendChild(el('div', { class: 'form-check sub' }, [only, el('label', { for: 'cmpPlain', class: 'form-check-label', text: 'Testing: send nothing the Browser Extension can use, to see what WikiTree fills in by itself' })]));
+    }
     box.appendChild(fold(p.key + '|draft', '', ['See the draft'], function () {
       return RV.draft(C.ged, p, to[0] || null).filter(function (x) { return x[1]; }).map(function (x) {
-        if (x[0] !== 'mBioWithoutSources' && x[0] !== 'mSources') return el('div', { class: 'famline' }, [el('strong', { text: x[1] + ': ' }), x[0].indexOf('mStatus') === 0 ? { guess: 'uncertain', before: 'before this date', after: 'after this date' }[x[2]] : x[2]]);
-        var t = el('textarea', { class: 'form-control form-control-sm', readonly: '', rows: '4', 'aria-label': x[1] }); t.value = x[2];
+        if (x[0] !== 'mSources') return el('div', { class: 'famline' }, [el('strong', { text: x[1] + ': ' }), x[0].indexOf('mStatus') === 0 ? { guess: 'uncertain', before: 'before this date', after: 'after this date' }[x[2]] : x[2]]);
+        var t = el('textarea', { class: 'form-control form-control-sm', readonly: '', rows: '8', 'aria-label': x[1] }); t.value = x[2];
         return el('div', { class: 'famline' }, [el('strong', { text: x[1] + ':' }), t]);
       });
     }));
