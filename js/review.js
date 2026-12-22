@@ -235,6 +235,104 @@ RV.accept = function (rec, id) { if (rec.a && rec.a !== id) rec.p.push(rec.a); r
 RV.reject = function (rec, id) { rec.p = without(rec.p, id); if (rec.r.indexOf(id) < 0) rec.r.push(id); if (rec.a === id) rec.a = ''; };
 RV.reopen = function (rec, id) { if (rec.a === id) rec.a = ''; rec.r = without(rec.r, id); if (rec.p.indexOf(id) < 0) rec.p.push(id); };
 
+/* ---------- Adding someone ---------- */
+
+/* Nobody is added until the possible matches for them and their close family are reviewed (WT-2857).
+   status(key) gives a GEDCOM person's review status. canSearch(key) is false when the GEDCOM has no surname
+   to search for, so a relative like that can't hold everyone else up.
+   todo: relatives still to search or review. living and noName: relatives who can't be checked. */
+RV.gate = function (fam, status, canSearch) {
+  var out = { todo: [], checked: 0, living: 0, noName: 0 }, seen = {};
+  RV.ROLES.forEach(function (role) {
+    fam[role].forEach(function (r) {
+      if (seen[r.key]) return; seen[r.key] = true;
+      if (r.living) { out.living++; return; }
+      var s = status(r.key);
+      if (s === 'matched' || s === 'none') out.checked++;
+      else if (s === 'unsearched' && !canSearch(r.key)) out.noName++;
+      else out.todo.push({ key: r.key, name: r.name, role: role, status: s });
+    });
+  });
+  out.ready = !out.todo.length;
+  return out;
+};
+RV.isPre1700 = function (p) {
+  return !!(p.srcCheck && p.srcCheck.pre1700) || p.pre1500 || (GF.year(p.birthIso) === GF.PRE1700 && /^before /.test(p.birthText));
+};
+
+/* The signed-in member, from a getProfile answer for their own profile.
+   ASSUMED: the API doesn't return a member level or certifications today. The names in RV.MEMBER_FIELDS are
+   placeholders until WikiTree says what they will be. Anything missing stays null, which means "not known".
+   level: 'guest', 'family', 'genealogist', or null. pre1700 and pre1500: true, false, or null. */
+RV.MEMBER_FIELDS = { level: 'MemberLevel', pre1700: 'Pre1700Certified', pre1500: 'Pre1500Certified' };
+RV.readMember = function (pr) {
+  pr = pr || {};
+  var F = RV.MEMBER_FIELDS, lv = String(pr[F.level] || '');
+  var yes = function (v) { return v === undefined || v === null || v === '' ? null : v === true || String(v) === '1'; };
+  return { level: /guest/i.test(lv) ? 'guest' : /family/i.test(lv) ? 'family' : /genealogist/i.test(lv) ? 'genealogist' : null, pre1700: yes(pr[F.pre1700]), pre1500: yes(pr[F.pre1500]) };
+};
+/* Why this member can't add this person, or '' when they can. When something isn't known, the answer is no. */
+RV.cantAdd = function (p, member, allowPre1700) {
+  if (!GF.year(p.birthIso) && !GF.year(p.deathIso)) return 'The GEDCOM has no birth or death year for this person, so GEDCOM Desk can\'t tell whether they may be living or need certification. Add them on WikiTree yourself once you have a date.';
+  var old = RV.isPre1700(p);
+  if (old && !allowPre1700) return 'Pre-1700 people can\'t be added from GEDCOM Desk.';
+  if (!member) return 'Sign in with WikiTree at the top of the page to add people.';
+  if (!member.level) return 'WikiTree doesn\'t tell GEDCOM Desk your member level yet, so adding is off.';
+  if (member.level === 'guest') return 'Guest Members can review matches here, but can\'t add people.';
+  var need = p.pre1500 ? ['pre1500', 'Pre-1500 Certification'] : old ? ['pre1700', 'Pre-1700 Certification'] : null;
+  if (need && member[need[0]] === null) return 'This person needs ' + need[1] + ', and WikiTree doesn\'t tell GEDCOM Desk whether you have it yet.';
+  if (need && !member[need[0]]) return 'Only members with ' + need[1] + ' can add this person.';
+  return '';
+};
+
+/* The matched relatives a person can be added to. who is what Special:EditFamily calls the new person:
+   child, spouse, sibling, father, or mother. A parent with no gender in the GEDCOM can't be placed. */
+RV.addTargets = function (p, fam, acceptedId) {
+  var out = [], used = {}, parent = p.sex === 'M' ? 'father' : p.sex === 'F' ? 'mother' : '';
+  var WHO = { father: 'child', mother: 'child', spouse: 'spouse', child: parent, sibling: 'sibling' };
+  ['father', 'mother', 'spouse', 'child', 'sibling'].forEach(function (role) {
+    fam[role].forEach(function (r) {
+      var id = r.living ? '' : acceptedId(r.key); if (!id || !WHO[role] || used[id]) return;
+      used[id] = true; out.push({ who: WHO[role], id: id, key: r.key, name: r.name });
+    });
+  });
+  return out;
+};
+/* "before 3 Mar 1855" becomes { date: '3 Mar 1855', status: 'before' }, in the form's own words. An exact
+   date gets no status, so the member says whether it is certain. A date that can't be read is left out. */
+RV.formDate = function (text) {
+  var m = /^(?:(about|before|after) )?((?:\d{1,2} )?(?:[A-Z][a-z]{2} )?\d{4})$/.exec(text || '');
+  return m ? { date: m[2], status: { about: 'guess', before: 'before', after: 'after' }[m[1]] || '' } : { date: '', status: '' };
+};
+/* The draft for WikiTree's add-person form: [field name, label, value], without the empty ones.
+   The names are the form's own, from the saved copy of Special:EditFamily in WikiTree Sourcer's tests
+   (thomas-78801_add_child_2025.html) and from Sourcer's wikitree_content.js. ASSUMED: that the form fills
+   itself in from a POST from apps.wikitree.com. WikiTree hasn't confirmed it.
+   Never add the form's "action" (its value there is "save") or "wpEditToken". Only the member saves. */
+RV.draft = function (ged, p, target) {
+  var s = p.sourcer, who = RV.who(p), given = String(s.name.given || '').split(' ').filter(Boolean);
+  var wed = s.name.married.map(function (x) { return RV.surname(x).name; }).filter(Boolean);
+  var b = RV.formDate(s.birth.date), d = RV.formDate(s.death.date), last = who.LastNameAtBirth;
+  var clean = (s.name.given + ' ' + last).trim();
+  var bio = p.bio.split('\n\n== Sources ==')[0].replace('== Biography ==\n', '');
+  if (p.name && bio.indexOf(p.name) === 0) bio = clean + bio.slice(p.name.length);
+  // With only a family tree behind a pre-1700 person, the box stays empty so the member adds a real source
+  var src = p.srcCheck && p.srcCheck.needsSource ? '' : s.sources.map(function (x) { return '* ' + x.replace(/\s*\n\s*/g, ' '); }).join('\n');
+  var out = [
+    ['mFirstName', 'First name', given[0]], ['mMiddleName', 'Middle name', given.slice(1).join(' ')],
+    ['mLastNameAtBirth', 'Last name at birth', last], ['mLastNameCurrent', 'Current last name', (p.sex === 'F' && wed[wed.length - 1]) || last],
+    ['mGender', 'Sex', p.sex === 'M' ? 'Male' : p.sex === 'F' ? 'Female' : ''],
+    ['mBirthDate', 'Birth date', b.date], ['mStatus_BirthDate', 'Birth date is', b.status], ['mBirthLocation', 'Birth place', s.birth.place],
+    ['mDeathDate', 'Death date', d.date], ['mStatus_DeathDate', 'Death date is', d.status], ['mDeathLocation', 'Death place', s.death.place]
+  ];
+  if (target && target.who === 'spouse') {
+    var F = Object.values(ged.fams).filter(function (f) { return (f.husb === p.key && f.wife === target.key) || (f.wife === p.key && f.husb === target.key); })[0];
+    if (F) out.push(['mMarriageDate', 'Marriage date', RV.formDate(GF.sourcerDate(F.marr.date, 'MARR')).date], ['mMarriageLocation', 'Marriage place', F.marr.place]);
+  }
+  out.push(['useAdvancedSources', '', '1'], ['mBioWithoutSources', 'Biography', bio], ['mSources', 'Sources', src], ['wpSummary', 'Explanation', 'Drafted in GEDCOM Desk from a GEDCOM file.']);
+  return out.filter(function (f) { return f[2]; });
+};
+
 /* Read a searchPerson answer. Private and possibly living people are counted, never kept. */
 RV.readSearch = function (res) {
   var r = (res && res[0]) || {};

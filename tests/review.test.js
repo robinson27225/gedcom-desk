@@ -142,3 +142,36 @@ test("pre-1500 goes by birth, then death, whatever the sources", () => {
   assert.deepEqual([pre("1500", ""), pre("ABT 1500", ""), pre("1500", "1499"), pre("", "1510"), pre("", "")], Array(5).fill(false));
   assert.equal(RV.searchParams({ LastNameAtBirth: "X", surnames: ["X"], BirthDate: "0850" }).BirthDate, "0850");
 });
+test("nobody is ready until every close relative is searched and reviewed", () => {
+  const fam = RV.family(ged, "@I1@"), gate = (s, can = () => true) => RV.gate(fam, (k) => s[k] || "unsearched", can);
+  assert.deepEqual(gate({}).todo.map((x) => x.key), ["@I2@", "@I3@"]);
+  assert.equal(gate({ "@I2@": "matched", "@I3@": "review" }).ready, false);
+  const g = gate({ "@I2@": "matched", "@I3@": "none" });
+  assert.deepEqual([g.ready, g.checked, g.living], [true, 2, 1]);
+  assert.deepEqual([gate({ "@I2@": "none" }, () => false).ready, gate({ "@I2@": "none" }, () => false).noName], [true, 1]);
+});
+test("who can add whom: unknown means no", () => {
+  const one = (d) => GF.build(GF.parseGED(`0 HEAD\n0 @A@ INDI\n1 NAME A /B/\n1 BIRT\n2 DATE ${d}\n1 DEAT Y\n0 TRLR`), [])[0];
+  const M = (l, a, b) => RV.readMember({ MemberLevel: l, Pre1700Certified: a, Pre1500Certified: b });
+  const ok = (d, m, on = true) => RV.cantAdd(one(d), m, on) === "";
+  assert.deepEqual(RV.readMember({ Id: 1 }), { level: null, pre1700: null, pre1500: null });
+  assert.deepEqual([ok("1850", null), ok("1850", RV.readMember({})), ok("1850", M("Guest Member", 0, 0)), ok("1850", M("Family Member", 0, 0)), ok("1850", M("Wiki Genealogist"))], [false, false, false, true, true]);
+  assert.deepEqual([ok("1650", M("Wiki Genealogist")), ok("1650", M("Wiki Genealogist", 0, 0)), ok("1650", M("Wiki Genealogist", 1, 0)), ok("BEF 1700", M("Wiki Genealogist", 0, 0)), ok("1650", M("Wiki Genealogist", 1, 1), false)], [false, false, true, false, false]);
+  assert.deepEqual([ok("1450", M("Wiki Genealogist", 1, 0)), ok("1450", M("Wiki Genealogist", 1, 1)), ok("", M("Wiki Genealogist", 1, 1))], [false, true, false]);
+});
+test("people are added through matched relatives only, and a parent needs a sex", () => {
+  const ids = { "@I1@": "Schmidt-9", "@I4@": "Schmidt-10" }, to = (p) => RV.addTargets(p, RV.family(ged, p.key), (k) => ids[k]).map((t) => [t.who, t.id]);
+  assert.deepEqual(to(P("@I3@")), [["spouse", "Schmidt-9"]]);
+  assert.deepEqual(to(P("@I2@")), [["father", "Schmidt-9"]]);
+  assert.deepEqual(to({ ...P("@I2@"), sex: "" }), []);
+});
+test("the draft fills the form's fields and never asks WikiTree to save", () => {
+  const g = GF.parseGED("0 HEAD\n0 @A@ INDI\n1 NAME Anna Maria /Duggleby BAPT LITTLE DRIFFIELD/\n1 SEX F\n1 _MARNM Smith\n1 CHR\n2 DATE 3 MAR 1755\n1 DEAT\n2 DATE ABT 1800\n1 SOUR Parish register\n1 FAMS @F@\n0 @B@ INDI\n1 NAME Tom /Smith/\n1 DEAT Y\n1 FAMS @F@\n0 @F@ FAM\n1 HUSB @B@\n1 WIFE @A@\n1 MARR\n2 DATE 5 JUN 1776\n2 PLAC York\n0 TRLR");
+  const p = GF.build(g, []).find((x) => x.key === "@A@"), d = Object.fromEntries(RV.draft(g, p, { who: "spouse", key: "@B@", id: "Smith-1" }).map((x) => [x[0], x[2]]));
+  assert.deepEqual([d.mFirstName, d.mMiddleName, d.mLastNameAtBirth, d.mLastNameCurrent, d.mGender], ["Anna", "Maria", "Duggleby", "Smith", "Female"]);
+  assert.deepEqual([d.mBirthDate, d.mStatus_BirthDate, d.mDeathDate, d.mStatus_DeathDate, d.mMarriageDate, d.mMarriageLocation], ["3 Mar 1755", "before", "1800", "guess", "5 Jun 1776", "York"]);
+  assert.match(d.mBioWithoutSources, /^Anna Maria Duggleby was baptized on 3 Mar 1755/); assert.equal(d.mSources, "* Parish register");
+  for (const k of ["action", "wpEditToken", "editAction"]) assert.equal(k in d, false);
+  const bare = RV.draft(ged, P("@I1@"), { who: "child" }).map((x) => x[0]);
+  assert.equal(bare.includes("mSources") || bare.includes("mStatus_BirthDate") || bare.includes("mMarriageDate"), false);
+});

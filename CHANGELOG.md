@@ -2,6 +2,14 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 2.1.0 (not yet released)
+- Add people from Compare with WikiTree. The Add button opens WikiTree's add-person form in a new tab with a draft: names, dates, places, sex, marriage (for a spouse), biography, sources, and an explanation. GEDCOM Desk never sends the form's save instruction. The member reviews and saves. One request for each click.
+- Nobody can be added until the possible matches for them and their close family (parents, siblings, spouses, children) are reviewed. The card lists who is still to review and can search for them. New "Ready to create" tab and chip.
+- Sign in with WikiTree. Adding depends on member level and certification: Guest Members can only review, pre-1700 people need Pre-1700 Certification, and pre-1500 people need Pre-1500 Certification. When WikiTree doesn't give the level or certification, adding is off.
+- After saving on WikiTree, type the new WikiTree ID to match the person to it. Their relatives can then be added too.
+- **Waiting on WikiTree:** whether Special:EditFamily accepts a draft from another site, and what the API will call member level and certification. The assumed names are in RV.draft and RV.MEMBER_FIELDS in js/review.js.
+- Two settings in js/config.js: ADD_PRE1700 turns adding pre-1700 people on or off, and TEST_LEVELS shows a menu for trying each member level. Set TEST_LEVELS to false before release.
+
 ## 2.0.3 (not yet released)
 - A "Pre-1500" badge, in both modes, for anyone born before 1500 (or who died before 1500, with no birth year). WikiTree lets only members with Pre-1500 Certification add or edit these profiles. There is a Pre-1500 tab, a note on the person's card with a link to Help:Pre-1500_Profiles, and a line in the Notes column of a new work list. The badge doesn't depend on sources, and it stays after a match, because editing needs certification too.
 - A pre-1500 person with no reliable source shows "Pre-1500" and "Source needed" side by side.

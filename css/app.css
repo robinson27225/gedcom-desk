@@ -118,6 +118,10 @@ tr.colfilters input { width: 100%; min-width: 0; font-size: 0.8rem; padding: 0.1
 .chip.review { background: #ffee99; color: #333333; }
 .chip.matched { background: #ddf3dd; color: #1a6b1a; }
 .chip.none { background: var(--wt-pale); color: var(--wt-dark); }
+.chip.ready { background: #1a6b1a; color: #ffffff; }
+.addbox { border: 1px solid var(--wt-green); border-radius: 0.375rem; padding: 0.6rem 0.75rem; display: flex; flex-direction: column; gap: 0.5rem; }
+#cmpMember select { width: auto; }
+#cmpRows .chip.none { white-space: normal; }
 .chip.plain { background: #eeeeee; color: #333333; }
 .chip.warned { background: #ffeeee; color: #a30000; }
 .famline { font-size: 0.85rem; overflow-wrap: anywhere; }
