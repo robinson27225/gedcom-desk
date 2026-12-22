@@ -1,7 +1,7 @@
 /* GEDCOM Desk: page logic */
 (function () {
   var CFG = window.DESK_CONFIG || {};
-  var S = { cc7: null, ged: null, list: null, csvName: '', gedName: '', filter: 'missing', sortKey: '', sortDir: 1, query: '', selKey: '', showExport: false };
+  var S = { cc7: null, ged: null, list: null, csvName: '', gedName: '', filter: 'missing', sorts: [], colf: {}, query: '', selKey: '', showExport: false };
   var LABEL = { missing: 'Needs profile', possible: 'Possible match', match: 'On WikiTree' };
   var RANK = { missing: 0, possible: 1, match: 2 };
   var $ = function (id) { return document.getElementById(id); };
@@ -67,7 +67,83 @@
     reader.readAsText(file);
   }
 
+  /* Table headers shared by the GEDCOM list and work lists.
+     Sorting: each header click adds that column to the sort (1st, 2nd, ...); a second click
+     reverses it, a third takes it off. "Clear sorting" removes them all.
+     Filtering: a box under each header keeps only rows whose text in that column contains
+     what is typed. For dates and degrees, <, >, <=, >=, or = with a number compares the year
+     or degree (for example <1700 or <=6). */
+  function sortRows(rows, sorts, keys, tie) {
+    if (!sorts.length) return rows;
+    return rows.slice().sort(function (a, b) {
+      for (var i = 0; i < sorts.length; i++) {
+        var kf = keys[sorts[i].key]; if (!kf) continue;
+        var x = kf(a), y = kf(b);
+        if (!x && y) return 1;
+        if (x && !y) return -1;
+        var c = (x < y ? -1 : x > y ? 1 : 0) * sorts[i].dir;
+        if (c) return c;
+      }
+      return tie(a, b);
+    });
+  }
+  function colMatch(text, num, f) {
+    f = String(f || '').trim(); if (!f) return true;
+    var m = f.match(/^(<=|>=|<|>|=)\s*(\d+)$/);
+    if (m) {
+      if (num == null || num === '') return false;
+      var n = Number(num), v = Number(m[2]);
+      return m[1] === '<' ? n < v : m[1] === '>' ? n > v : m[1] === '<=' ? n <= v : m[1] === '>=' ? n >= v : n === v;
+    }
+    return GF.norm(text).indexOf(GF.norm(f)) >= 0 || String(text).toLowerCase().indexOf(f.toLowerCase()) >= 0;
+  }
+  function drawHead(tr, cols, st, redraw, noteEl) {
+    tr.textContent = '';
+    cols.forEach(function (c) {
+      var i = -1; st.sorts.forEach(function (x, j) { if (x.key === c[0]) i = j; });
+      var s = i >= 0 ? st.sorts[i] : null;
+      var mark = s ? ' ' + (st.sorts.length > 1 ? (i + 1) : '') + (s.dir === 1 ? '▲' : '▼') : ' ⇅';
+      tr.appendChild(el('th', { scope: 'col', style: 'width:' + c[2], 'aria-sort': s && i === 0 ? (s.dir === 1 ? 'ascending' : 'descending') : 'none' }, [
+        el('button', { type: 'button', class: 'sorth', title: 'Sort by ' + c[1] + (st.sorts.length && !s ? ' next' : ''), onclick: function () {
+          if (!s) st.sorts.push({ key: c[0], dir: 1 });
+          else if (s.dir === 1) s.dir = -1;
+          else st.sorts.splice(i, 1);
+          redraw();
+        } }, [c[1], el('span', { 'aria-hidden': 'true', text: mark })])
+      ]));
+    });
+    // The filter boxes are made once for each set of columns, so typing in them keeps focus.
+    var head = tr.parentNode, keys = cols.map(function (c) { return c[0]; }).join(','), fr = head.querySelector('tr.colfilters');
+    if (!fr || fr.dataset.cols !== keys) {
+      if (fr) fr.remove();
+      fr = el('tr', { class: 'colfilters' }); fr.dataset.cols = keys;
+      cols.forEach(function (c) {
+        var inp = el('input', { type: 'search', class: 'form-control form-control-sm', 'aria-label': 'Filter ' + c[1], placeholder: c[0] === 'born' || c[0] === 'died' ? 'e.g. <1700' : c[0] === 'deg' ? '<=6' : 'Filter' });
+        inp.value = st.colf[c[0]] || '';
+        inp.addEventListener('input', function () { st.colf[c[0]] = inp.value; redraw(); });
+        fr.appendChild(el('th', null, [inp]));
+      });
+      head.appendChild(fr);
+    }
+    noteEl.textContent = '';
+    noteEl.hidden = !st.sorts.length;
+    if (st.sorts.length) {
+      var names = st.sorts.map(function (x) { var c = cols.filter(function (k) { return k[0] === x.key; })[0]; return (c ? c[1] : x.key) + (x.dir === 1 ? ' (up)' : ' (down)'); });
+      noteEl.appendChild(document.createTextNode('Sorted by ' + names.join(', then ') + '. '));
+      noteEl.appendChild(el('button', { type: 'button', class: 'btn btn-link btn-sm p-0 align-baseline', text: 'Clear sorting', onclick: function () { st.sorts.length = 0; redraw(); } }));
+    }
+  }
+
   function fromOf(p) { return p.status === 'missing' ? (p.firstAnchor ? p.firstAnchor.wtid : '') : p.wtid; }
+  var COLTEXT = {
+    name: function (p) { return p.name; },
+    born: function (p) { return p.birthText + ' ' + (p.birthPlace || ''); },
+    died: function (p) { return p.deathText + ' ' + (p.deathPlace || ''); },
+    from: function (p) { var a = p.firstAnchor; return p.status === 'missing' ? (a ? a.addAs + ' of ' + a.wtid : 'no relative on WikiTree yet') : p.wtid; },
+    deg: function (p) { return p.deg == null ? '' : String(p.deg); },
+    status: function (p) { var dn = doneOf(p), cl = claimOf(p); return (dn ? 'Done ' + (dn.wtid || '') : LABEL[p.status]) + (p.srcCheck && p.srcCheck.needsSource ? ' Pre-1700 source needed' : '') + (cl ? ' Claimed by ' + cl.by : ''); }
+  };
+  var COLNUM = { born: function (p) { return GF.year(p.birthIso); }, died: function (p) { return GF.year(p.deathIso); }, deg: function (p) { return p.deg; } };
   var KEYF = {
     name: function (p) { return p.sur + ' ' + p.giv; },
     born: function (p) { return p.birthIso || ''; },
@@ -198,16 +274,11 @@
       else if (S.filter !== 'all' && (dn || p.status !== S.filter)) return false;
       return !q || (p.name + ' ' + p.birthPlace + ' ' + p.deathPlace + ' ' + p.wtid).toLowerCase().indexOf(q) >= 0;
     });
-    if (S.sortKey) {
-      var kf = KEYF[S.sortKey], dir = S.sortDir;
-      out = out.slice().sort(function (a, b) {
-        var x = kf(a), y = kf(b);
-        if (!x && y) return 1;
-        if (x && !y) return -1;
-        var c = (x < y ? -1 : x > y ? 1 : 0) * dir;
-        return c || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-      });
-    }
+    out = out.filter(function (p) {
+      for (var k in S.colf) { if (S.colf[k] && COLTEXT[k] && !colMatch(COLTEXT[k](p), COLNUM[k] ? COLNUM[k](p) : null, S.colf[k])) return false; }
+      return true;
+    });
+    out = sortRows(out, S.sorts, KEYF, function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; });
     return out;
   }
 
@@ -230,19 +301,7 @@
       tabs.appendChild(el('button', { type: 'button', class: 'btn btn-sm tab', 'aria-pressed': S.filter === t[0] ? 'true' : 'false', text: t[1], onclick: function () { S.filter = t[0]; render(); } }));
     });
 
-    var th = $('thead'); th.textContent = '';
-    COLS.forEach(function (c) {
-      var on = S.sortKey === c[0];
-      var arrow = on ? (S.sortDir === 1 ? ' ▲' : ' ▼') : ' ⇅';
-      th.appendChild(el('th', { scope: 'col', style: 'width:' + c[2], 'aria-sort': on ? (S.sortDir === 1 ? 'ascending' : 'descending') : 'none' }, [
-        el('button', { type: 'button', class: 'sorth', onclick: function () {
-          if (S.sortKey !== c[0]) { S.sortKey = c[0]; S.sortDir = 1; }
-          else if (S.sortDir === 1) S.sortDir = -1;
-          else { S.sortKey = ''; S.sortDir = 1; }
-          render();
-        } }, [c[1], el('span', { 'aria-hidden': 'true', text: arrow })])
-      ]));
-    });
+    drawHead($('thead'), COLS, S, render, $('sortNote'));
 
     var rows = filtered(), LIMIT = 250, tb = $('tbody'); tb.textContent = '';
     rows.slice(0, LIMIT).forEach(function (p) {
@@ -525,7 +584,7 @@
 
 
   /* ---------- Working from a list on the desk ---------- */
-  var W = { tab: '', headers: [], rows: [], filter: 'Open', query: '', sel: '', busy: false, sortKey: '', sortDir: 1 };
+  var W = { tab: '', headers: [], rows: [], filter: 'Open', query: '', sel: '', busy: false, sorts: [], colf: {} };
   function yearOf(t) { var m = /(\d{4})/.exec(t || ''); return m ? m[1] : ''; }
   var WCOLS = [['name', 'Name', '26%'], ['born', 'Born', '17%'], ['died', 'Died', '17%'], ['from', 'Add from', '17%'], ['deg', 'Degrees', '7%'], ['status', 'Work status', '16%']];
   function wDeg(r) { var v = wc(r, 'Degrees'); return /^\d+$/.test(v) ? parseInt(v, 10) : null; }
@@ -539,6 +598,15 @@
     deg: function (r) { var d = wDeg(r); return d == null ? '' : ('00' + d).slice(-3); }
   };
   var WST = ['Open', 'Claimed', 'Created', 'Skip'];
+  var WTEXT = {
+    name: function (r) { return wc(r, 'Name'); },
+    born: function (r) { return wc(r, 'Born') + ' ' + wc(r, 'Birth place'); },
+    died: function (r) { return wc(r, 'Died') + ' ' + wc(r, 'Death place'); },
+    from: function (r) { return wc(r, 'From profile') + ' ' + wc(r, 'Add as'); },
+    deg: function (r) { var d = wDeg(r); return d == null ? '' : String(d); },
+    status: function (r) { var st = wStatus(r); return (st === 'Created' ? 'Done' : st === 'Skip' ? 'Skipped' : st) + ' ' + wc(r, 'Claimed by') + ' ' + wc(r, 'New WikiTree ID'); }
+  };
+  var WNUM = { born: function (r) { var y = yearOf(wc(r, 'Born')); return y ? Number(y) : null; }, died: function (r) { var y = yearOf(wc(r, 'Died')); return y ? Number(y) : null; }, deg: function (r) { return wDeg(r); } };
   var WCHIP = { Open: 'missing', Claimed: 'possible', Created: 'done', Skip: 'skip' };
   function wc(r, h) { var i = W.headers.indexOf(h); return i < 0 ? '' : (r[i] || ''); }
   function wSet(r, h, v) { var i = W.headers.indexOf(h); if (i >= 0) r[i] = v; }
@@ -558,7 +626,7 @@
     $('deskNote').hidden = true;
     setMode(true);
     try { history.replaceState(null, '', '#list=' + encodeURIComponent(tab)); } catch (e) {}
-    W.tab = tab; if (!keepSel) { W.sel = ''; W.query = ''; $('wlQ').value = ''; }
+    W.tab = tab; if (!keepSel) { W.sel = ''; W.query = ''; $('wlQ').value = ''; W.colf = {}; W.sorts = []; var ofr = document.querySelector('#wlHead') && document.querySelector('#wlHead').parentNode.querySelector('tr.colfilters'); if (ofr) ofr.remove(); }
     $('wlTitle').textContent = tab; $('wlSub').textContent = '';
     $('wlBody').hidden = true; wMsg('Opening the work list…');
     $('wlWho').value = $('who').value;
@@ -586,16 +654,11 @@
       if (W.filter !== 'All' && wStatus(r) !== W.filter) return false;
       return !q || (wc(r, 'Name') + ' ' + wc(r, 'Birth place') + ' ' + wc(r, 'Death place') + ' ' + wc(r, 'From profile') + ' ' + wc(r, 'Claimed by')).toLowerCase().indexOf(q) >= 0;
     });
-    if (W.sortKey) {
-      var kf = WKEY[W.sortKey], dir = W.sortDir;
-      out = out.slice().sort(function (a, b) {
-        var x = kf(a), y = kf(b);
-        if (!x && y) return 1;
-        if (x && !y) return -1;
-        var c = (x < y ? -1 : x > y ? 1 : 0) * dir;
-        return c || (WKEY.name(a) < WKEY.name(b) ? -1 : 1);
-      });
-    }
+    out = out.filter(function (r) {
+      for (var k in W.colf) { if (W.colf[k] && WTEXT[k] && !colMatch(WTEXT[k](r), WNUM[k] ? WNUM[k](r) : null, W.colf[k])) return false; }
+      return true;
+    });
+    out = sortRows(out, W.sorts, WKEY, function (a, b) { return WKEY.name(a) < WKEY.name(b) ? -1 : 1; });
     return out;
   }
   function wRender() {
@@ -608,19 +671,8 @@
       var n = t[0] === 'All' ? counts.Open + counts.Claimed + counts.Created + counts.Skip : counts[t[0]];
       tabs.appendChild(el('button', { type: 'button', class: 'btn btn-sm tab', 'aria-pressed': W.filter === t[0] ? 'true' : 'false', text: t[1] + ' (' + n + ')', onclick: function () { W.filter = t[0]; wRender(); } }));
     });
-    var th = $('wlHead'); th.textContent = '';
     var cols = WCOLS.filter(function (c) { return c[0] !== 'deg' || W.hasDeg; });
-    cols.forEach(function (c) {
-      var on = W.sortKey === c[0];
-      th.appendChild(el('th', { scope: 'col', style: 'width:' + c[2], 'aria-sort': on ? (W.sortDir === 1 ? 'ascending' : 'descending') : 'none' }, [
-        el('button', { type: 'button', class: 'sorth', onclick: function () {
-          if (W.sortKey !== c[0]) { W.sortKey = c[0]; W.sortDir = 1; }
-          else if (W.sortDir === 1) W.sortDir = -1;
-          else { W.sortKey = ''; W.sortDir = 1; }
-          wRender();
-        } }, [c[1], el('span', { 'aria-hidden': 'true', text: on ? (W.sortDir === 1 ? ' ▲' : ' ▼') : ' ⇅' })])
-      ]));
-    });
+    drawHead($('wlHead'), cols, W, wRender, $('wlSortNote'));
     var rows = wFiltered(), LIMIT = 300, tb = $('wlRows'); tb.textContent = '';
     rows.slice(0, LIMIT).forEach(function (r) {
       var id = wc(r, 'GEDCOM ID'), st = wStatus(r), by = wc(r, 'Claimed by'), nw = wc(r, 'New WikiTree ID');

@@ -102,3 +102,8 @@ h1, h2, h3, h4, h5 { color: var(--wt-dark); }
 .wtcheck input { max-width: 12rem; }
 .wtres { padding: .25rem 0; border-bottom: 1px solid #eef0ea; }
 .chip.pre1700 { background: #fff1d6; color: #7a4b00; margin-top: .25rem; }
+
+/* Filter boxes under the column headers (1.7.1) */
+tr.colfilters th { padding: 0.25rem; font-weight: normal; background: #f8f9fa; }
+tr.colfilters input { width: 100%; min-width: 0; font-size: 0.8rem; padding: 0.15rem 0.35rem; }
+.sorth span { margin-left: 0.2rem; font-size: 0.75rem; }

@@ -2,6 +2,10 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 1.7.1 (not yet released)
+- Sort by more than one column, in the GEDCOM list and in work lists. Click a header to add it to the sort, for example Died and then Status. A second click reverses that column, and a third takes it off. Small numbers on the headers show the order, and a line above the table says what it is sorted by, with a Clear sorting button.
+- A filter box under each column header keeps only the rows whose text in that column contains what is typed. In Born, Died, and Degrees, a number with <, >, <=, >=, or = compares the year or degree, for example <1700 or <=6. Column filters work together with the tabs and the search box.
+
 ## 1.7.0 (not yet released)
 - Pre-1700 people (born before 1700, or died before 1700 with no birth year) are flagged when the GEDCOM gives them no reliable source: either no source at all, so the GEDCOM is the only one, or only family trees and collections built from them (Ancestry trees, FamilySearch Tree, Geni, MyHeritage, the IGI, and the others listed on Help:Reliable_Sources). They get a "Pre-1700: source needed" chip, a tab of their own, a warning on their card with a link to Help:Reliable_Sources, and a line in the Notes column of a new work list.
 - From a review with the wikitree-developer checklist:
