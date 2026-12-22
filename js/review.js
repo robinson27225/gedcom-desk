@@ -56,6 +56,17 @@ RV.family = function (ged, id) {
    years for date matches)", and dateInclude "neither" will "include matches without dates".
    Only the birth date is sent when there is one, so a wrong or missing death date can't hide a match.
    Returns null when there is no surname, because that search would be far too wide. */
+/* WikiTree refused a search on 2026-12-22 with "Birth dates after 1940 can only be searched within the
+   Watchlists of logged-in members." So for those people the death date is sent instead, or only the name. */
+RV.LAST_BIRTH_YEAR = 1940;
+RV.birthTooLate = function (text) { var d = WBE.parseMatchDate(text); return !!d && Number(d.year) > RV.LAST_BIRTH_YEAR; };
+/* WikiTree's own search page. wpFirst, wpLast, wpBirthDate, and wpDeathDate are the names of its form's
+   fields, as used by WikiTree Sourcer and the WikiTree Browser Extension. */
+RV.ownSearch = function (first, last, by, dy) {
+  var add = function (k, v) { return v ? '&' + k + '=' + encodeURIComponent(v) : ''; };
+  return 'https://www.wikitree.com/index.php?title=Special:SearchPerson&wpFirst=' + encodeURIComponent(String(first || '').split(' ')[0]) +
+    '&wpLast=' + encodeURIComponent(last || '') + add('wpBirthDate', by) + add('wpDeathDate', dy);
+};
 RV.searchParams = function (who, over) {
   over = over || {};
   var first = over.first != null ? over.first : String(who.FirstName || '').split(' ')[0];
@@ -74,8 +85,8 @@ RV.searchParams = function (who, over) {
     q.dateSpread = !d.qualifier || (d.qualifier === 'before' && exact) ? 5 : d.qualifier === 'about' ? 10 : 20;
     return true;
   }
-  if (over.year !== undefined) { if (/^\d{4}$/.test(over.year)) { q.BirthDate = String(over.year); q.dateSpread = 5; } }
-  else if (!put('BirthDate', who.BirthDate)) put('DeathDate', who.DeathDate);
+  if (over.year !== undefined) { if (RV.birthTooLate(over.year)) put('DeathDate', who.DeathDate); else if (/^\d{4}$/.test(over.year)) { q.BirthDate = String(over.year); q.dateSpread = 5; } }
+  else if (RV.birthTooLate(who.BirthDate) || !put('BirthDate', who.BirthDate)) put('DeathDate', who.DeathDate);
   if (q.dateSpread) {
     if (over.spread) q.dateSpread = Math.max(1, Math.min(20, parseInt(over.spread, 10) || 5));
     q.dateInclude = 'neither';
@@ -546,7 +557,7 @@ RV.addUrl = function (draft, relId, who, plain) {
 RV.readSearch = function (res) {
   var r = (res && res[0]) || {};
   if (!Array.isArray(r.matches)) {
-    if (r.status && String(r.status) !== '0') throw new Error('WikiTree said: ' + String(r.status).slice(0, 200));
+    if (r.status && String(r.status) !== '0') { var no = new Error('WikiTree said: ' + String(r.status).slice(0, 200)); no.said = true; throw no; }
     if (r.total === undefined) throw new Error('WikiTree sent an answer GEDCOM Desk can\'t read');
   }
   var out = { found: [], priv: 0, living: 0, more: 0 }, all = r.matches || [];

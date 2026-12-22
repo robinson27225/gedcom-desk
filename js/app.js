@@ -504,7 +504,8 @@
       var full = function (d) { return /^\d{4}-\d\d-\d\d$/.test(d || '') && !/-00/.test(d); };
       var q = { action: 'searchPerson', FirstName: who.given.split(' ')[0] || '', LastName: who.surname || '', fields: WT_FIELDS, limit: 50 };
       if (who.gender) q.Gender = who.gender;
-      if (full(who.birthIso)) q.BirthDate = who.birthIso;
+      var late = who.birthYear > RV.LAST_BIRTH_YEAR;
+      if (full(who.birthIso) && !late) q.BirthDate = who.birthIso;
       if (full(who.deathIso)) q.DeathDate = who.deathIso;
       if (q.BirthDate || q.DeathDate) q.dateSpread = 5;
       wtApi(q).then(function (res) {
@@ -525,6 +526,7 @@
         }).sort(function (a, b) { return b._sc - a._sc; }).slice(0, 10);
         show(kept, kept.length);
         var notes = [];
+        if (late) notes.push('WikiTree doesn\'t search birth dates after ' + RV.LAST_BIRTH_YEAR + ', so this search used ' + (q.DeathDate ? 'the death date.' : 'only the name.'));
         if (off) notes.push(off + ' with a birth or death year more than 5 years off ' + (off === 1 ? 'was' : 'were') + ' left out.');
         if (priv) notes.push(priv + ' private profile' + (priv === 1 ? '' : 's') + ' that the API doesn\'t show.');
         if (liv) notes.push(liv + (liv === 1 ? ' result isn\'t' : ' results aren\'t') + ' shown because the person may be living.');
@@ -544,7 +546,7 @@
         show([r.profile], 1);
       }).catch(fail);
     } });
-    var url = 'https://www.wikitree.com/index.php?title=Special:SearchPerson&wpFirst=' + encodeURIComponent(who.given.split(' ')[0] || '') + '&wpLast=' + encodeURIComponent(who.surname || '');
+    var url = RV.ownSearch(who.given, who.surname, who.birthYear, who.deathYear);
     box.appendChild(el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' }, [sb, link(url, 'Open WikiTree\'s own search')]));
     box.appendChild(el('div', { class: 'd-flex flex-wrap gap-2 align-items-center mt-2' }, [idIn, ib]));
     box.appendChild(out);

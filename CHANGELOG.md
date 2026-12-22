@@ -2,6 +2,12 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 2.5.1 (not yet released)
+- People born after 1940 can be searched. WikiTree's search refuses birth dates after 1940, so their death date is sent instead, or only the name when the GEDCOM has no death date. The card says so. People born after 1940 with no recorded death are still never shown or searched.
+- When WikiTree refuses one search, the message shows WikiTree's reason only, and the other people in that click are still searched.
+- "Open WikiTree's own search" now includes the birth and death years.
+- The number of requests hasn't changed.
+
 ## 2.5.0 (not yet released)
 - **Results that can't be shown now hold a person at "To review".** When a search finds private profiles, people who may be living, or more than the 50 loaded, the card says so and asks you to check WikiTree's own search. Before, the person could show as "No match" and be offered for adding. Possibly living results don't hold back someone who lived too long ago to be one of them. People searched in earlier versions can move back to "To review".
 - Reads GEDCOM 7 files, including the zipped kind (.gdz). The zip is unpacked in the browser. In GEDCOM 7 and 5.5.1, Julian dates are read, and dates in the Hebrew or French Republican calendars are shown as written and not used for matching.

@@ -273,3 +273,20 @@ test("loading progress keeps the decisions already here", () => {
   assert.equal(n.a, ""); assert.deepEqual(n.r, []); assert.deepEqual(n.p, ["C-1"]);
   assert.equal(RV.merge(null, theirs).a, "C-1"); assert.equal(RV.merge(RV.newRec("m"), theirs).a, "C-1");
 });
+
+/* ---------- 2.5.1 ---------- */
+test("nobody's birth date after 1940 is sent to WikiTree's search", () => {
+  const who = (b, d) => ({ FirstName: "Ann Rae", LastNameAtBirth: "Test", surnames: ["Test"], BirthDate: b, DeathDate: d });
+  const q = RV.searchParams(who("3 Jun 1947", "7 Jul 2003"));
+  assert.equal("BirthDate" in q, false); assert.equal(q.DeathDate, "2003-07-07"); assert.equal(q.dateSpread, 5);
+  assert.equal(RV.searchParams(who("1940", "2003")).BirthDate, "1940");
+  assert.equal("DeathDate" in RV.searchParams(who("1940", "2003")), false);
+  const n = RV.searchParams(who("1947", "")); assert.equal("BirthDate" in n || "DeathDate" in n, false); assert.equal(n.LastName, "Test");
+  const typed = RV.searchParams(who("1930", "2003"), { first: "Ann", last: "Test", year: "1945", spread: "3" });
+  assert.equal("BirthDate" in typed, false); assert.equal(typed.DeathDate, "2003"); assert.equal(typed.dateSpread, 3);
+});
+test("WikiTree's own search opens with the years filled in", () => {
+  const u = new URL(RV.ownSearch("Ann Rae", "O'Test", 1947, 2003)).searchParams;
+  assert.deepEqual([u.get("wpFirst"), u.get("wpLast"), u.get("wpBirthDate"), u.get("wpDeathDate")], ["Ann", "O'Test", "1947", "2003"]);
+  assert.equal(RV.ownSearch("Ann", "Test", "", null).includes("Date"), false);
+});

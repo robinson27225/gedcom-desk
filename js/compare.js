@@ -66,7 +66,7 @@
     C.list = C.all.filter(function (p) { return !p.living; });
     C.byKey = {}; C.fam = {}; C.list.forEach(function (p) { C.byKey[p.key] = p; });
     if (changed) {
-      progressNote(''); C.stop = true; C.sel = ''; C.filter = 'all'; C.query = ''; $('cmpQ').value = ''; C.open = {}; C.sent = {}; C.msg = ''; C.recs = {}; C.dropped = 0;
+      progressNote(''); REFUSED = {}; C.stop = true; C.sel = ''; C.filter = 'all'; C.query = ''; $('cmpQ').value = ''; C.open = {}; C.sent = {}; C.msg = ''; C.recs = {}; C.dropped = 0;
       var old = readAll()[name] || {};
       C.all.forEach(function (p) {
         var r = old[p.key]; if (!r) return;
@@ -96,7 +96,7 @@
   function showReqs() {
     $('cmpReq').textContent = 'Each person is one request to WikiTree. WikiTree IDs in the GEDCOM are checked together in one more. Opening a person with possible matches is up to 3. ' + plural(C.reqs, 'request') + ' so far on this page.';
   }
-  function failText(err) { return 'WikiTree couldn\'t be reached (' + err.message + '). Searching works on the Apps server only.'; }
+  function failText(err) { return err.said ? err.message : 'WikiTree couldn\'t be reached (' + err.message + '). Searching works on the Apps server only.'; }
 
   function search(p, over) {
     var q = RV.searchParams(RV.who(p), over);
@@ -143,9 +143,11 @@
   }
   function searchable(p) { return !!RV.searchParams(RV.who(p)) || pendingIds(p).length > 0; }
   // The next people to search: not searched yet, whichever tab is open, but keeping any text filters
-  function nextUp() { return visible('all').filter(function (p) { return !(C.recs[p.key] || {}).s && statusOf(p) !== 'matched' && searchable(p); }).slice(0, BATCH); }
+  // People whose search WikiTree refused. One refusal doesn't stop the rest, and they aren't tried again by themselves.
+  var REFUSED = {};
+  function nextUp() { return visible('all').filter(function (p) { return !(C.recs[p.key] || {}).s && !REFUSED[p.key] && statusOf(p) !== 'matched' && searchable(p); }).slice(0, BATCH); }
   function runBatch(todo) {
-    var ged = C.ged, i = 0, done = 0, byId = 0; if (!todo.length || C.busy) return;
+    var ged = C.ged, i = 0, done = 0, byId = 0, refused = [], why = ''; if (!todo.length || C.busy) return;
     C.busy = true; C.stop = false;
     function finish(text) {
       C.busy = false; if (C.ged === ged) { save(); C.msg = text; }
@@ -154,11 +156,14 @@
     function step() {
       if (C.ged !== ged) return finish('');
       while (i < todo.length && statusOf(todo[i]) === 'matched') i++;
-      if (C.stop || i >= todo.length) return finish('Searched ' + plural(done, 'person', 'people') + '. ' + plural(todo.slice(0, i).filter(function (p) { return statusOf(p) === 'review'; }).length, 'has', 'have') + ' something to review.' + (byId ? ' ' + plural(byId, 'was', 'were') + ' matched by the WikiTree ID in the GEDCOM.' : ''));
+      if (C.stop || i >= todo.length) return finish('Searched ' + plural(done, 'person', 'people') + '. ' + plural(todo.slice(0, i).filter(function (p) { return statusOf(p) === 'review'; }).length, 'has', 'have') + ' something to review.' + (byId ? ' ' + plural(byId, 'was', 'were') + ' matched by the WikiTree ID in the GEDCOM.' : '') + (refused.length ? ' Not searched: ' + refused.join(', ') + '. ' + why : ''));
       var p = todo[i];
       C.msg = 'Searching for ' + p.name + ' (' + (i + 1) + ' of ' + todo.length + ')…'; progress();
       search(p).then(function () { i++; done++; if (C.ged === ged) save(); setTimeout(step, GAP); })
-        .catch(function (err) { finish('Stopped after ' + plural(done, 'person', 'people') + '. ' + failText(err)); });
+        .catch(function (err) {
+          if (err.said && refused.length < 2 && C.ged === ged) { REFUSED[p.key] = true; refused.push(p.name); why = failText(err); i++; setTimeout(step, GAP); return; }
+          finish('Stopped after ' + plural(done, 'person', 'people') + '. ' + failText(err));
+        });
     }
     if (todo.some(function (p) { return pendingIds(p).length; })) C.msg = 'Checking the WikiTree IDs in the GEDCOM…';
     render();
@@ -641,6 +646,7 @@
     if (who.note) d.appendChild(el('div', { class: 'soft2' }, ['Searches use the surname ', el('strong', { text: who.LastNameAtBirth }), ', without "' + who.note + '", which looks like a note. If it is part of the name, use Search another way below.']));
     var can = searchable(p), sb = btn(r.s ? 'Search again' : 'Search WikiTree for ' + p.name, r.s ? 'btn-secondary' : 'btn-primary', function () { oneRequest(p, function () { return searchOne(p); }); });
     sb.disabled = C.busy;
+    if (can && RV.birthTooLate(who.BirthDate)) d.appendChild(el('div', { class: 'sub mb-2', text: 'WikiTree doesn\'t search birth dates after ' + RV.LAST_BIRTH_YEAR + ', so searches for this person use ' + (yearOf(who.DeathDate) ? 'the death date.' : 'only the name.') }));
     var next = visibleNext(p);
     d.appendChild(el('div', { class: 'd-flex flex-wrap gap-2' }, [can ? sb : el('span', { class: 'muted', text: 'The GEDCOM has no surname for this person, so type one below to search.' }), next ? btn('Next to review: ' + next.name, 'btn-secondary', function () { pick(next); focusCard(); }) : null]));
 
@@ -686,7 +692,8 @@
     d.appendChild(el('div', { class: 'warn' }, [el('strong', { text: 'Check these before adding anyone.' }), ' WikiTree also found:', list,
       el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' }, [link(searchUrl(who), 'Open WikiTree\'s own search'), btn('I checked, and none is this person', 'btn-secondary', function () { act(p, function (x) { x.c = RV.found(x); }); })])]));
   }
-  function searchUrl(who) { return 'https://www.wikitree.com/index.php?title=Special:SearchPerson&wpFirst=' + encodeURIComponent(who.FirstName.split(' ')[0] || '') + '&wpLast=' + encodeURIComponent(who.LastNameAtBirth || ''); }
+  function searchUrl(who) { return RV.ownSearch(who.FirstName, who.LastNameAtBirth, yearOf(who.BirthDate), yearOf(who.DeathDate)); }
+  function yearOf(text) { var d = WBE.parseMatchDate(text); return d ? d.year : ''; }
 
   /* ---------- Saving progress to a file, and loading it ---------- */
   function exportProgress() {
