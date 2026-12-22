@@ -43,6 +43,8 @@
   }
   function rec(p) { return C.recs[p.key] || (C.recs[p.key] = RV.newRec(RV.mark(p))); }
   function statusOf(p) { return RV.status(C.recs[p.key]); }
+  function bapOf(p) { return RV.addedBaptism(p, C.recs[p.key]); }
+  function draftOf(p, t) { return RV.draft(C.ged, p, t, addedOf(p), bapOf(p)); }
   function addedOf(p) { return (C.recs[p.key] || {}).t || []; }
   function srcCheck(p) { return RV.sourceCheck(C.ged, p, addedOf(p)); }
   // Pre-1700 with no reliable source in the GEDCOM or added here. Not for people already matched to a profile.
@@ -489,7 +491,7 @@
     });
   }
   function postDraft(p, t, target, relId) {
-    var draft = RV.draft(C.ged, p, t, addedOf(p)), f = el('form', { method: 'POST', target: target, action: RV.addUrl(draft, relId, t && t.who, GDM.testing && C.plain) }); f.hidden = true;
+    var draft = draftOf(p, t), f = el('form', { method: 'POST', target: target, action: RV.addUrl(draft, relId, t && t.who, GDM.testing && C.plain) }); f.hidden = true;
     var i = el('textarea', { name: 'data' }); i.value = JSON.stringify(RV.gedcomx(draft)); f.appendChild(i);
     document.body.appendChild(f); f.submit(); f.remove();
     C.sent[p.key] = true; C.open[p.key + '|draft'] = true;
@@ -524,7 +526,7 @@
       }
     } else {
       box.appendChild(el('div', { text: g.checked ? 'Reviewed: ' + (g.checked === 1 ? 'the 1 close relative has' : 'the ' + g.checked + ' close relatives have') + ' been reviewed.' : 'Reviewed: there are no close relatives to review.' }));
-      if (!RV.cantAdd(p, GDM.member(), PRE1700_OK)) box.appendChild(sourceBox(p));
+      if (!RV.cantAdd(p, GDM.member(), PRE1700_OK)) { box.appendChild(sourceBox(p)); if (!p.birthPlace) box.appendChild(baptismBox(p)); }
       addButtons(p, box);
     }
     if (cant.length) box.appendChild(el('div', { class: 'sub', text: 'Not checked: ' + cant.join(', and ') + '.' }));
@@ -532,6 +534,16 @@
   }
   /* Sources the member adds to the draft's text. Kept in this browser with the person's other decisions. */
   // Add what is in the source box, if anything. The Add to WikiTree buttons do this too, so a typed source isn't left behind.
+  /* The baptism place for someone with no birth place in the GEDCOM, read from the sources they added when one
+     gives it. Typing changes the draft straight away, without drawing the card again. */
+  function baptismBox(p) {
+    var bap = bapOf(p), r = C.recs[p.key] || {}, f = field('cmpBap', 'Baptism place, used as the birth place', bap ? bap.place : r.b || '');
+    f.input.addEventListener('input', function () {
+      rec(p).b = f.input.value; save();
+      var d = $('cmpDraft'); if (d) { d.textContent = ''; draftLines(p, targetsOf(p)[0] || null).forEach(function (x) { d.appendChild(x); }); }
+    });
+    return el('div', { class: 'mt-1' }, [f.box, el('div', { class: 'sub', text: bap && r.b === undefined ? 'Read from the source you added, because the GEDCOM has no birth place. Check it, and change or clear it if it\'s wrong.' : 'The GEDCOM has no birth place. If you add a source that gives a baptism place, it is filled in here.' })]);
+  }
   function takeSource(p) {
     var t = $('cmpSrc'), x = t ? RV.cleanSource(t.value) : '', r = rec(p); if (!x) return false;
     t.value = ''; r.t = r.t || []; if (r.t.indexOf(x) < 0) r.t.push(x);
@@ -569,7 +581,7 @@
       b.disabled = C.busy; return b;
     })));
     box.appendChild(el('div', { class: 'sub', text: 'This opens WikiTree\'s add-person form in a new tab and sends the names, sex, dates, and places. If it asks, choose Create, then Continue. The WikiTree Browser Extension may also fill in the text and uncertain dates. Check everything there, and copy what is missing from the draft. Nothing is saved until you save it on WikiTree.' }));
-    if (p.bapPlace) box.appendChild(el('div', { class: 'sub', text: 'The GEDCOM has no birth place, so the draft uses the baptism place. Mark it uncertain on WikiTree\'s form.' }));
+    if (p.bapPlace || bapOf(p)) box.appendChild(el('div', { class: 'sub', text: 'The GEDCOM has no birth place, so the draft uses the baptism place. Mark it uncertain on WikiTree\'s form.' }));
     box.appendChild(fold('wbehelp', 'sub', ['The form opens empty, or on the wrong page?'], function () {
       return [el('div', { text: 'WikiTree\'s form opens on a page that asks whether to Create, Connect, or Remove. Choose Create and Continue. The names, dates, and sex should then be filled in, but not the text, so copy that from the draft. The WikiTree Browser Extension can do more, with options under Usability Tweaks. To go straight to Enter basic data, turn on "Replace Add/Remove/Replace links with Add, Remove, Connect links". To fill in the form, turn on "Fill in the form from the page\'s address". That one is new, so if it isn\'t listed, your version doesn\'t have it yet. Always copy any marriage from the draft. The draft\'s text is the whole text, with headings, so the form needs one big text box. If you see "Advanced Option: Switch to Text Editing", click it first, then paste the text.' })];
     }));
@@ -577,19 +589,20 @@
       var only = el('input', { type: 'checkbox', id: 'cmpPlain', class: 'form-check-input', onchange: function () { C.plain = only.checked; } }); only.checked = !!C.plain;
       box.appendChild(el('div', { class: 'form-check sub' }, [only, el('label', { for: 'cmpPlain', class: 'form-check-label', text: 'Testing: send nothing the Browser Extension can use, to see what WikiTree fills in by itself' })]));
     }
-    box.appendChild(fold(p.key + '|draft', '', ['See the draft'], function () {
-      return RV.draft(C.ged, p, to[0] || null, addedOf(p)).filter(function (x) { return x[1]; }).map(function (x) {
-        if (x[0] !== 'mSources') return el('div', { class: 'famline' }, [el('strong', { text: x[1] + ': ' }), x[0].indexOf('mStatus') === 0 ? { guess: 'uncertain', before: 'before this date', after: 'after this date' }[x[2]] : x[2]]);
-        var t = el('textarea', { class: 'form-control form-control-sm', readonly: '', rows: '8', 'aria-label': x[1] }); t.value = x[2];
-        return el('div', { class: 'famline' }, [el('strong', { text: x[1] + ':' }), t]);
-      });
-    }));
+    box.appendChild(fold(p.key + '|draft', '', ['See the draft'], function () { return [el('div', { id: 'cmpDraft' }, draftLines(p, to[0] || null))]; }));
     var n = field('cmpNew', 'After you save it, type the new WikiTree ID', ''); n.input.placeholder = 'Surname-123';
     if (C.sent[p.key]) box.appendChild(el('form', { class: 'inline-form', onsubmit: function (e) {
       e.preventDefault();
       var id = UI.cleanWtid(n.input.value); if (!id) { C.err = 'Type a WikiTree ID in the form Surname-123.'; render(); return; }
       recordNew(p, id);
     } }, [n.box, el('button', { type: 'submit', class: 'btn btn-secondary btn-sm', text: 'Match them to it' })]));
+  }
+  function draftLines(p, t) {
+    return draftOf(p, t).filter(function (x) { return x[1]; }).map(function (x) {
+      if (x[0] !== 'mSources') return el('div', { class: 'famline' }, [el('strong', { text: x[1] + ': ' }), x[0].indexOf('mStatus') === 0 ? { guess: 'uncertain', before: 'before this date', after: 'after this date' }[x[2]] : x[2]]);
+      var t = el('textarea', { class: 'form-control form-control-sm', readonly: '', rows: '8', 'aria-label': x[1] }); t.value = x[2];
+      return el('div', { class: 'famline' }, [el('strong', { text: x[1] + ':' }), t]);
+    });
   }
   function field(id, label, value, cls) {
     var i = el('input', { id: id, type: 'text', class: 'form-control form-control-sm ' + (cls || ''), autocomplete: 'off' }); i.value = value;
@@ -624,7 +637,7 @@
   var drawnFor = '';
   function renderCard() {
     var d = $('cmpDetail'), at = document.activeElement, inside = d.contains(at), id = inside ? at.id : '', typed = {};
-    if (drawnFor === C.sel) d.querySelectorAll('input, textarea[id]').forEach(function (i) { typed[i.id] = i.value; });
+    if (drawnFor === C.sel) d.querySelectorAll('input, textarea[id]').forEach(function (i) { if (i.id !== 'cmpBap') typed[i.id] = i.value; });
     drawCard(d); drawnFor = C.sel;
     Object.keys(typed).forEach(function (k) { var i = $(k); if (i) i.value = typed[k]; });
     if (inside) { var t = (id && $(id)) || d.querySelector('h2'); if (t) t.focus({ preventScroll: true }); }

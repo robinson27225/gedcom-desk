@@ -11,7 +11,7 @@
    folder (/gedcom-desk/). Set it to false before release.
    VERSION and RELEASED show in the page footer. */
 window.DESK_CONFIG = {
-  VERSION: "2.5.1",
+  VERSION: "2.5.2",
   RELEASED: "Not yet released",
   SEARCH_BATCH: 10,
   ADD_PRE1700: true,

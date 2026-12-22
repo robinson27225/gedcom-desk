@@ -290,3 +290,28 @@ test("WikiTree's own search opens with the years filled in", () => {
   assert.deepEqual([u.get("wpFirst"), u.get("wpLast"), u.get("wpBirthDate"), u.get("wpDeathDate")], ["Ann", "O'Test", "1947", "2003"]);
   assert.equal(RV.ownSearch("Ann", "Test", "", null).includes("Date"), false);
 });
+
+/* ---------- 2.5.2 ---------- */
+test("a baptism place is read from a source, and only when it is clear", () => {
+  const b = (t) => RV.baptismIn(t);
+  assert.deepEqual(b('"Lincolnshire Baptisms." Entry for Mary Dingleby, baptized March 28, 1612, Beelsby, Lincolnshire. Citing Lincolnshire Archives.'), { date: "28 Mar 1612", place: "Beelsby, Lincolnshire" });
+  assert.deepEqual(b("John, baptised 3 Apr. 1700 at St. Mary, Hull, Yorkshire; page 4"), { date: "3 Apr 1700", place: "St. Mary, Hull, Yorkshire" });
+  assert.deepEqual(b("christened in York (FHL film 12)"), { date: "", place: "York" });
+  assert.deepEqual(b("Baptism: 1701, Leeds, citing the register"), { date: "1701", place: "Leeds" });
+  for (const t of ['"Lincolnshire Baptisms." Lincolnshire Archives.', "baptized March 28, 1612.", "baptized 1612, page 4", "baptized by the vicar", "married 1 May 1700, York", ""]) assert.equal(b(t), null, t);
+});
+test("the draft uses the added baptism place as the birth place", () => {
+  const g = GF.parseGED("0 HEAD\n0 @M@ INDI\n1 NAME Mary /Duggleby/\n1 SEX F\n1 BIRT\n2 DATE 28 MAR 1612\n1 DEAT\n2 DATE 1650\n0 @N@ INDI\n1 NAME Ned /Test/\n1 SEX M\n1 BIRT\n2 DATE 1612\n2 PLAC Hull\n1 DEAT Y\n0 TRLR");
+  const all = GF.build(g, []), m = all.find((p) => p.key === "@M@"), n = all.find((p) => p.key === "@N@");
+  const src = "Entry for Mary, baptized March 28, 1612, Beelsby, Lincolnshire. Citing X.", F = (p, r) => { const o = {}; RV.draft(g, p, null, r.t || [], RV.addedBaptism(p, r)).forEach((f) => { o[f[0]] = f[2]; }); return o; };
+  const a = F(m, { t: [src] });
+  assert.equal(a.mBirthLocation, "Beelsby, Lincolnshire"); assert.equal(a.mStatus_BirthDate, "before");
+  assert.match(a.mSources, /Mary Duggleby was baptized on 28 Mar 1612 in Beelsby, Lincolnshire\. She died in 1650\./);
+  const c = F(m, { t: [src.replace("28", "30")], b: "Beelsby, Lincolnshire, England" });
+  assert.equal(c.mBirthLocation, "Beelsby, Lincolnshire, England"); assert.equal(c.mStatus_BirthDate, undefined);
+  assert.match(c.mSources, /was born on 28 Mar 1612\. She was baptized on 30 Mar 1612 in Beelsby, Lincolnshire, England\. She died/);
+  assert.equal(F(m, { t: [src], b: "" }).mBirthLocation, undefined);
+  assert.equal(F(n, { t: [src], b: "York" }).mBirthLocation, "Hull");
+  const d = RV.readProgress(RV.progressFile("f", { "@M@": { ...RV.newRec("m"), b: "York" } }, {}, "x", "2026-12-22"));
+  assert.equal(d.people["@M@"].b, "York"); assert.equal(RV.isEmpty(d.people["@M@"]), false);
+});

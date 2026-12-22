@@ -223,7 +223,8 @@ RV.assess = function (who, pr, gfam, wfam) {
 };
 
 /* ---------- Decisions ----------
-   One record for each GEDCOM person, holding WikiTree IDs and any sources the member typed (t), never names or dates:
+   One record for each GEDCOM person, holding WikiTree IDs and any sources the member typed (t), and a baptism place
+   they typed or took out (b), never names or dates:
    m mark, a accepted ID, r rejected IDs, p IDs still to review, s date searched,
    v private results, l results that may be living, x more results than were loaded,
    c how many of those the member has checked on WikiTree, o 1 when nobody living could be this person,
@@ -271,7 +272,7 @@ RV.forSaving = function (rec, restricted) {
   Object.keys(out.h || {}).forEach(function (id) { if (!ok(id) || !ok(out.h[id][1])) delete out.h[id]; });
   return out;
 };
-RV.isEmpty = function (r) { return !(r.a || r.r.length || r.p.length || r.s || r.i || (r.t && r.t.length)); };
+RV.isEmpty = function (r) { return !(r.a || r.r.length || r.p.length || r.s || r.i || (r.t && r.t.length) || r.b !== undefined); };
 
 /* Does the profile a GEDCOM's WikiTree ID leads to look like the person? Names must be alike, and birth and
    death years within 5 where both have them. */
@@ -306,6 +307,7 @@ RV.readProgress = function (text) {
     r.s = day(x.s); r.v = num(x.v); r.l = num(x.l); r.x = num(x.x); r.c = num(x.c);
     if (x.o) r.o = 1; if (x.n) r.n = 1; if (day(x.i)) r.i = x.i; if (num(x.q)) r.q = num(x.q); if (num(x.k)) r.k = num(x.k); if (r.a && x.g === r.a) r.g = r.a;
     var t = (Array.isArray(x.t) ? x.t : []).map(function (s) { return RV.cleanSource(str(s, 5000)); }).filter(Boolean).slice(0, 100); if (t.length) r.t = t;
+    if (typeof x.b === 'string') r.b = x.b.replace(/\s+/g, ' ').slice(0, 200);
     Object.keys(x.h || {}).forEach(function (i) { var h = x.h[i]; if (id(i) && Array.isArray(h) && RV.ROLES.indexOf(h[0]) >= 0 && id(h[1])) r.h[i] = [h[0], h[1]]; });
     out.people[k] = r;
   });
@@ -328,6 +330,7 @@ RV.merge = function (mine, theirs) {
   if (theirs.i && !r.i) { r.i = theirs.i; if (theirs.q) r.q = theirs.q; if (theirs.k) r.k = theirs.k; }
   r.h = Object.assign({}, theirs.h, mine.h);
   var t = (mine.t || []).concat(theirs.t || []).filter(function (x, i, a) { return a.indexOf(x) === i; }); if (t.length) r.t = t;
+  if (r.b === undefined && theirs.b !== undefined) r.b = theirs.b;
   return r;
 };
 function without(list, id) { return list.filter(function (x) { return x !== id; }); }
@@ -440,6 +443,27 @@ RV.cleanSource = function (text) {
   var m = /^<ref(?:\s[^>]*)?>((?:(?!<\/?ref).)*)<\/ref>$/i.exec(t);
   return (m ? m[1] : t).trim();
 };
+/* The baptism a source tells of, such as "Entry for Mary Duggleby, baptized March 28, 1612, Beelsby,
+   Lincolnshire. Citing...": { date: '28 Mar 1612', place: 'Beelsby, Lincolnshire' }, or null when no place can
+   be read. It needs a word for baptism, then a date or "in" or "at", then a place that starts with a capital. */
+RV.baptismIn = function (text) {
+  var M = '(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?';
+  var re = new RegExp('\\b(?:bapti[sz]ed|christened|baptism|christening)\\b[\\s:,]*(?:on\\s+)?(?:(?:' + M + '\\s+(\\d{1,2}),?\\s+(\\d{4})|(\\d{1,2})\\s+' + M + ',?\\s+(\\d{4})|(?:in\\s+)?(\\d{4}))\\s*(?:,|\\bin\\b|\\bat\\b)?|(?:in|at)\\b)\\s*(?:in\\s+|at\\s+)?(.+)$', 'i');
+  var m = re.exec(String(text || '').replace(/\s+/g, ' ').replace(/\bSt\. /g, 'St\u0001 '));
+  if (!m) return null;
+  var place = m[8].split(/\.(?:\s|$)|[;(\[<"]|,?\s+citing\b/i)[0].replace(/\u0001/g, '.').replace(/[\s,.]+$/, '').trim();
+  if (!/^[A-Z\u00c0-\u00de]/.test(place) || /\d|https?:/.test(place) || place.length > 100) return null;
+  var mon = m[1] || m[5], day = m[2] || m[4], year = m[3] || m[6] || m[7] || '';
+  mon = mon ? mon[0].toUpperCase() + mon.slice(1, 3).toLowerCase() : '';
+  return { date: mon ? Number(day) + ' ' + mon + ' ' + year : year, place: place };
+};
+/* The baptism for the draft of someone with no birth place in the GEDCOM: what the member typed (rec.b), or
+   else what the first source they added tells. An empty rec.b means they took the place out. */
+RV.addedBaptism = function (p, rec) {
+  if (p.birthPlace || !rec) return null;
+  var from = (rec.t || []).map(RV.baptismIn).filter(Boolean)[0], place = rec.b !== undefined ? rec.b.trim() : from ? from.place : '';
+  return place ? { place: place, date: from ? from.date : '' } : null;
+};
 /* GF.sourceCheck again, counting the member's own sources (added) with the GEDCOM's. A pasted link to a
    family tree often doesn't say "family tree", so its address is checked too. */
 RV.TREE_LINK = /familysearch\.org\/([a-z]{2}\/)?tree\b|ancestry(institution|library(edition)?)?\.[a-z.]+\/family-?tree|findmypast\.[a-z.]+\/family-?tree/i;
@@ -474,8 +498,8 @@ RV.unsourced = function (p) {
    (thomas-78801_add_child_2025.html) and from Sourcer's wikitree_content.js. They label the draft on
    the card and fill in the address (RV.addUrl). What is posted is RV.gedcomx, made from this.
    Never add the form's "action" (its value there is "save") or "wpEditToken". Only the member saves. */
-// added: sources the member typed for this person
-RV.draft = function (ged, p, target, added) {
+// added: sources the member typed for this person. bap: RV.addedBaptism, used only when there is no birth place
+RV.draft = function (ged, p, target, added, bap) {
   added = added || []; var need = RV.sourceCheck(ged, p, added).needsSource;
   var s = p.sourcer, who = RV.who(p), given = String(s.name.given || '').split(' ').filter(Boolean);
   var wed = s.name.married.map(function (x) { return RV.surname(x).name; }).filter(Boolean);
@@ -483,6 +507,17 @@ RV.draft = function (ged, p, target, added) {
   var clean = (s.name.given + ' ' + last).trim();
   var bio = p.bio.split('\n\n== Sources ==')[0].replace('== Biography ==\n', '').replace(/ in ~\s*(?=\d)/g, ' about ');
   if (p.name && bio.indexOf(p.name) === 0) bio = clean + bio.slice(p.name.length);
+  if (s.birth.place) bap = null;
+  if (bap) {
+    var born = clean + ' was born on ' + b.date + '.';
+    // The GEDCOM's birth date is the baptism's own date, so the birth was on or before it
+    if (bap.date && bap.date === b.date && !b.status && bio.indexOf(born) === 0) {
+      b.status = 'before'; bio = clean + ' was baptized on ' + b.date + ' in ' + bap.place + '.' + bio.slice(born.length);
+    } else {
+      var end = bio.indexOf('.', clean.length) + 1, he = p.sex === 'F' ? 'She was' : p.sex === 'M' ? 'He was' : 'They were';
+      bio = bio.slice(0, end) + ' ' + he + ' baptized' + (bap.date ? (/^\d+ /.test(bap.date) ? ' on ' : ' in ') + bap.date : '') + ' in ' + bap.place + '.' + bio.slice(end);
+    }
+  }
   // With only a family tree behind a pre-1700 person, the GEDCOM's sources aren't listed, so the member adds a real one
   var src = (need ? [] : s.sources).concat(added).map(function (x) { return '* ' + x.replace(/\s*\n\s*/g, ' '); }).join('\n');
   // In the form's Advanced Option, mSources is one box for the whole text, not just the sources.
@@ -493,7 +528,7 @@ RV.draft = function (ged, p, target, added) {
     ['mFirstName', 'First name', given[0]], ['mMiddleName', 'Middle name', given.slice(1).join(' ')],
     ['mLastNameAtBirth', 'Last name at birth', last], ['mLastNameCurrent', 'Current last name', (p.sex === 'F' && wed[wed.length - 1]) || last],
     ['mGender', 'Sex', p.sex === 'M' ? 'Male' : p.sex === 'F' ? 'Female' : ''],
-    ['mBirthDate', 'Birth date', b.date], ['mStatus_BirthDate', 'Birth date is', b.status], ['mBirthLocation', p.bapPlace ? 'Birth place (this is the baptism place)' : 'Birth place', s.birth.place],
+    ['mBirthDate', 'Birth date', b.date], ['mStatus_BirthDate', 'Birth date is', b.status], ['mBirthLocation', p.bapPlace || bap ? 'Birth place (this is the baptism place)' : 'Birth place', bap ? bap.place : s.birth.place],
     ['mDeathDate', 'Death date', d.date], ['mStatus_DeathDate', 'Death date is', d.status], ['mDeathLocation', 'Death place', s.death.place]
   ];
   if (target && target.who === 'spouse') {

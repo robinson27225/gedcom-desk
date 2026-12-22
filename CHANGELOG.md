@@ -2,6 +2,10 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 2.5.2 (not yet released)
+- When the GEDCOM has no birth place and a source you added gives the baptism place, such as "baptized March 28, 1612, Beelsby, Lincolnshire", the draft uses that as the birth place, labeled as the baptism place. The card has a box to check, change, or clear it, or to type one.
+- When the baptism in that source has the same date as the GEDCOM's birth date, the draft says "was baptized" instead of "was born", and marks the birth date as "before this date".
+
 ## 2.5.1 (not yet released)
 - People born after 1940 can be searched. WikiTree's search refuses birth dates after 1940, so their death date is sent instead, or only the name when the GEDCOM has no death date. The card says so. People born after 1940 with no recorded death are still never shown or searched.
 - When WikiTree refuses one search, the message shows WikiTree's reason only, and the other people in that click are still searched.
