@@ -329,8 +329,8 @@ RV.formDate = function (text) {
 };
 /* The draft for WikiTree's add-person form: [field name, label, value], without the empty ones.
    The names are the form's own, from the saved copy of Special:EditFamily in WikiTree Sourcer's tests
-   (thomas-78801_add_child_2025.html) and from Sourcer's wikitree_content.js. ASSUMED: that the form fills
-   itself in from a POST from apps.wikitree.com. WikiTree hasn't confirmed it.
+   (thomas-78801_add_child_2025.html) and from Sourcer's wikitree_content.js. They label the draft on
+   the card and fill in the address (RV.addUrl). What is posted is RV.gedcomx, made from this.
    Never add the form's "action" (its value there is "save") or "wpEditToken". Only the member saves. */
 RV.draft = function (ged, p, target) {
   var s = p.sourcer, who = RV.who(p), given = String(s.name.given || '').split(' ').filter(Boolean);
@@ -354,6 +354,35 @@ RV.draft = function (ged, p, target) {
   }
   out.push(['useAdvancedSources', '', '1'], ['mBioWithoutSources', 'Biography', bio], ['mSources', 'Sources', src], ['wpSummary', 'Explanation', 'Drafted in GEDCOM Desk from a GEDCOM file.']);
   return out.filter(function (f) { return f[2]; });
+};
+
+/* What Add posts to Special:EditFamily, in its "data" field: the draft as a GEDCOM X person in JSON.
+   Brian Casey (WikiTree, email to the Tech Team, 2026-12-22): "Posting to Special:EditFamily with a "data"
+   parameter that is JSON of a GEDCOMX person ... I have not tested this in some time, but last I knew it
+   still worked." It was made for the WikiTree X extension.
+   Everything here is in his sample, except the death, which the sample was cut off before; its type is from
+   the GEDCOM X specification. Not sent, because no format for them is confirmed: biography, sources,
+   marriage, and whether a date is uncertain, before, or after. The member copies those from the draft. */
+RV.gedcomx = function (draft) {
+  var v = {}, X = 'http://gedcomx.org/'; draft.forEach(function (f) { v[f[0]] = f[2]; });
+  var given = [v.mFirstName, v.mMiddleName].filter(Boolean).join(' ');
+  function name(last) {
+    var parts = [];
+    if (given) parts.push({ value: given, type: X + 'Given' });
+    if (last) parts.push({ value: last, type: X + 'Surname' });
+    return { nameForms: [{ fullText: [given, last].filter(Boolean).join(' '), parts: parts }] };
+  }
+  var person = { id: '1', principal: true, names: [name(v.mLastNameAtBirth)], facts: [] };
+  if (v.mLastNameCurrent && v.mLastNameCurrent !== v.mLastNameAtBirth) person.names.push(name(v.mLastNameCurrent));
+  if (v.mGender) person.gender = { type: X + v.mGender };
+  [['Birth', v.mBirthDate, v.mBirthLocation], ['Death', v.mDeathDate, v.mDeathLocation]].forEach(function (e) {
+    if (!e[1] && !e[2]) return;
+    var fact = { type: X + e[0] };
+    if (e[1]) fact.date = { original: e[1] };
+    if (e[2]) fact.place = { original: e[2] };
+    person.facts.push(fact);
+  });
+  return { description: '#1', persons: [person] };
 };
 
 /* The address of WikiTree's add-person form for a draft. relId is the relative's numeric Id, or '' for nobody.

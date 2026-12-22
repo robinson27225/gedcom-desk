@@ -417,7 +417,7 @@
   }
   function postDraft(p, t, target, relId) {
     var draft = RV.draft(C.ged, p, t), f = el('form', { method: 'POST', target: target, action: RV.addUrl(draft, relId, t && t.who) }); f.hidden = true;
-    draft.forEach(function (x) { var i = el('textarea', { name: x[0] }); i.value = x[2]; f.appendChild(i); });
+    var i = el('textarea', { name: 'data' }); i.value = JSON.stringify(RV.gedcomx(draft)); f.appendChild(i);
     document.body.appendChild(f); f.submit(); f.remove();
     C.sent[p.key] = true; C.open[p.key + '|draft'] = true;
   }
@@ -472,9 +472,9 @@
       var b = btn('Add as ' + t.who + ' of ' + t.id + ' ↗', i ? 'btn-secondary' : 'btn-primary', function () { sendDraft(p, t); }, 'Add as ' + t.who + ' of ' + t.name + ', ' + t.id + ', in a new tab');
       b.disabled = C.busy; return b;
     })));
-    box.appendChild(el('div', { class: 'sub', text: 'This opens WikiTree\'s add-person form in a new tab. Nothing is saved until you save it on WikiTree.' }));
+    box.appendChild(el('div', { class: 'sub', text: 'This opens WikiTree\'s add-person form in a new tab and sends the names, sex, dates, and places. Check them there, and copy the rest from the draft: the biography, sources, any marriage, and whether a date is uncertain. Nothing is saved until you save it on WikiTree.' }));
     box.appendChild(fold('wbehelp', 'sub', ['The form opens empty, or on the wrong page?'], function () {
-      return [el('div', { text: 'The WikiTree Browser Extension can help, in its options under Usability Tweaks. To go straight to Enter basic data, turn on "Replace Add/Remove/Replace links with Add, Remove, Connect links". To fill in the form, turn on "Fill in the form from the page\'s address". That one is new, so if it isn\'t listed, your version doesn\'t have it yet. Without the extension, choose Create and Continue, then copy from the draft. Always copy the biography and any marriage from the draft.' })];
+      return [el('div', { text: 'WikiTree\'s form may not take the details yet. The WikiTree Browser Extension can help, in its options under Usability Tweaks. To go straight to Enter basic data, turn on "Replace Add/Remove/Replace links with Add, Remove, Connect links". To fill in the form, turn on "Fill in the form from the page\'s address". That one is new, so if it isn\'t listed, your version doesn\'t have it yet. Without the extension, choose Create and Continue, then copy from the draft. Always copy the biography and any marriage from the draft.' })];
     }));
     box.appendChild(fold(p.key + '|draft', '', ['See the draft'], function () {
       return RV.draft(C.ged, p, to[0] || null).filter(function (x) { return x[1]; }).map(function (x) {

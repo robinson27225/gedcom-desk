@@ -193,3 +193,11 @@ test("the add-person address skips to the form, fills it, and stays readable to 
   assert.match(u.href, /&who=child$/); assert.equal(/mBio|wpSummary|mSources|action=save/.test(u.href), false);
   assert.equal(RV.addUrl([], "", null), "https://www.wikitree.com/wiki/Special:EditFamily?appId=GEDCOMDesk");
 });
+test("the posted person has the shape of WikiTree's own GEDCOM X sample", () => {
+  const X = "http://gedcomx.org/", name = (s) => ({ nameForms: [{ fullText: "Anna Maria " + s, parts: [{ value: "Anna Maria", type: X + "Given" }, { value: s, type: X + "Surname" }] }] });
+  const d = [["mFirstName", "", "Anna"], ["mMiddleName", "", "Maria"], ["mLastNameAtBirth", "", "Koch"], ["mLastNameCurrent", "", "Schmidt"], ["mGender", "", "Female"], ["mBirthDate", "", "23 Jun 1850"], ["mStatus_BirthDate", "", "guess"], ["mBirthLocation", "", "Rostock"], ["mDeathDate", "", "1910"], ["mSources", "", "s"]];
+  assert.deepEqual(RV.gedcomx(d), { description: "#1", persons: [{ id: "1", principal: true, gender: { type: X + "Female" }, names: [name("Koch"), name("Schmidt")],
+    facts: [{ type: X + "Birth", date: { original: "23 Jun 1850" }, place: { original: "Rostock" } }, { type: X + "Death", date: { original: "1910" } }] }] });
+  const bare = RV.gedcomx([["mFirstName", "", "Ann"], ["mLastNameAtBirth", "", "Lee"], ["mLastNameCurrent", "", "Lee"]]).persons[0];
+  assert.deepEqual([bare.names.length, bare.facts, "gender" in bare], [1, [], false]);
+});

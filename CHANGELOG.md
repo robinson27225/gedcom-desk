@@ -2,6 +2,10 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 2.2.0 (not yet released)
+- Add now sends the person in a format WikiTree's form already has code to read (GEDCOM X), as described by WikiTree's Brian Casey on 2026-12-22. It sends names, sex, and birth and death dates and places. Not yet tested on WikiTree.
+- The biography, sources, marriage, and whether a date is uncertain are not sent that way, because no format for them is confirmed. Copy them from the draft. The WikiTree Browser Extension can still fill in sources and uncertain dates.
+
 ## 2.1.2 (not yet released)
 - Add works with the WikiTree Browser Extension. With its "Replace Add/Remove/Replace links with Add, Remove, Connect links" option on, Add goes straight to "Enter basic data". Its preview version (2.21.6.1 on 2026-12-22, not yet the standard version) also fills in names, dates, places, sex, and sources. The biography and marriage still need copying from the draft.
 - The card explains which extension options to turn on.
