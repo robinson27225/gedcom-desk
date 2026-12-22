@@ -2,6 +2,10 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 2.0.2 (not yet released)
+- Compare with WikiTree skips notes typed into a surname when it searches and compares, so "Duggleby BAPT LITTLE DRIFFIELD" is searched as Duggleby. It looks for BAPT, CHR, BORN, DIED, BUR, MARR, and their longer forms, after the first word of the surname. The name is still shown as it is in the GEDCOM, and the card says which surname is searched.
+- Anyone searched before with a note in the surname goes back to be searched again. Accepted and rejected matches are kept.
+
 ## 2.0.1 (not yet released)
 - Compare with WikiTree flags pre-1700 people whose GEDCOM has no reliable source, by the same rule as Shared work: a "Pre-1700: source needed" chip in the list, a tab, and a warning on their card with a link to Help:Reliable_Sources. The flag goes away once the person is matched to a profile.
 

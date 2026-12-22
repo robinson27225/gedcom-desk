@@ -11,11 +11,20 @@ RV.SEARCH_LIMIT = 50;
 
 /* ---------- The GEDCOM person ---------- */
 
+/* Some GEDCOMs have notes typed into the surname, such as "Duggleby BAPT LITTLE DRIFFIELD". Searching and
+   comparing use only what comes before the note. A note starts at one of these words, never at the first
+   word (Born is a real surname), and in small letters only when more words follow it. */
+RV.NOTE = /^(.*?\S)[\s,(\[]+((?:BAPT|BAP|BAPTI[SZ]ED|CHR|CHRISTENED|BORN|DIED|BUR|BURIED|MARR|MARRIED)\b\.?(?=\s+\S).*|(?:BAPT|BAP|BAPTI[SZ]ED|CHR|CHRISTENED|BORN|DIED|BUR|BURIED|MARR|MARRIED)\.?[)\]]?)$/;
+RV.surname = function (s) {
+  s = String(s || '').trim();
+  var m = RV.NOTE.exec(s) || new RegExp(RV.NOTE.source.split('|(?:')[0] + ')$', 'i').exec(s);
+  return m ? { name: m[1], note: m[2] } : { name: s, note: '' };
+};
 /* What the rules compare, from a GF.build() person. A baptism stands in for birth as "before". */
 RV.who = function (p) {
-  var s = p.sourcer, sur = [s.name.surname].concat(s.name.married).filter(Boolean);
+  var s = p.sourcer, last = RV.surname(s.name.surname), wed = s.name.married.map(function (x) { return RV.surname(x).name; }), sur = [last.name].concat(wed).filter(Boolean);
   return {
-    FirstName: s.name.given, LastNameAtBirth: s.name.surname, LastNameCurrent: s.name.married.join(' ') || s.name.surname, surnames: sur,
+    FirstName: s.name.given, LastNameAtBirth: last.name, LastNameCurrent: wed.join(' ') || last.name, surnames: sur, note: last.note,
     BirthDate: s.birth.date, BirthLocation: s.birth.place || '', DeathDate: s.death.date, DeathLocation: s.death.place || '',
     gender: s.gender
   };
@@ -38,7 +47,7 @@ RV.family = function (ged, id) {
     if (fam[r.role].some(function (x) { return x.key === r.id; })) return;
     var liv = GF.mayBeLiving(ged, r.id, nowY);
     fam[r.role].push(liv ? { key: r.id, living: true, name: ('Living ' + q.surname).trim() }
-      : { key: r.id, living: false, name: GF.fullName(q), given: q.given, surnames: [q.surname].concat(q.married).filter(Boolean), by: GF.year(GF.wtDate(q.birth.date).date), dy: GF.year(GF.wtDate(q.death.date).date) });
+      : { key: r.id, living: false, name: GF.fullName(q), given: q.given, surnames: [q.surname].concat(q.married).map(function (x) { return RV.surname(x).name; }).filter(Boolean), by: GF.year(GF.wtDate(q.birth.date).date), dy: GF.year(GF.wtDate(q.death.date).date) });
   });
   return fam;
 };
@@ -205,6 +214,7 @@ RV.assess = function (who, pr, gfam, wfam) {
    One record for each GEDCOM person, holding WikiTree IDs only, never names or dates:
    m mark, a accepted ID, r rejected IDs, p IDs still to review, s date searched,
    v private results, l results that may be living, x more results than were loaded,
+   n 1 when searched without a note that was in the surname,
    h where a family suggestion came from { ID: [role, relative's accepted ID] } */
 RV.newRec = function (mark) { return { m: mark, a: '', r: [], p: [], s: '', v: 0, l: 0, x: 0, h: {} }; };
 RV.status = function (rec) {

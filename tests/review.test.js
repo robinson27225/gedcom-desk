@@ -123,3 +123,16 @@ test("a changed name or birth date changes the mark", () => {
   assert.notEqual(RV.mark(P("@I1@")), RV.mark(P("@I2@")));
   assert.equal(RV.mark(P("@I1@")), RV.mark({ name: "Johann Schmidt", birthText: "5 Jul 1850" }));
 });
+test("notes typed into a surname are left out of searches and comparisons", () => {
+  const cut = (s) => Object.values(RV.surname(s));
+  assert.deepEqual(cut("Duggleby BAPT LITTLE DRIFFIELD"), ["Duggleby", "BAPT LITTLE DRIFFIELD"]);
+  assert.deepEqual(cut("Duggleby BORN HEMINGBROUGH"), ["Duggleby", "BORN HEMINGBROUGH"]);
+  assert.deepEqual(cut("Duggleby Bapt Kirkburn"), ["Duggleby", "Bapt Kirkburn"]);
+  assert.deepEqual(cut("Duggleby (BAPT.)"), ["Duggleby", "BAPT.)"]);
+  assert.deepEqual(cut("Van Der Berg DIED 1600"), ["Van Der Berg", "DIED 1600"]);
+  for (const s of ["Born", "Smith Born", "Born Smith", "Osborn", "Van Den Born", "Duggleby Chrisman", ""]) assert.deepEqual(cut(s), [s, ""]);
+  const g = GF.parseGED("0 @I1@ INDI\n1 NAME Richard /Duggleby BAPT LITTLE DRIFFIELD/\n1 BIRT\n2 DATE 13 FEB 1591\n0 TRLR"), p = GF.build(g, [])[0];
+  assert.equal(p.name, "Richard Duggleby BAPT LITTLE DRIFFIELD");
+  assert.equal(RV.searchParams(RV.who(p)).LastName, "Duggleby");
+  assert.equal(RV.assess(RV.who(p), prof({ FirstName: "Richard", LastNameAtBirth: "Little", LastNameCurrent: "Little", BirthDate: "1591-00-00" }), RV.family(g, "@I1@")).unlikely, "different surname");
+});

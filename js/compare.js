@@ -42,7 +42,11 @@
       var old = readAll()[name] || {};
       C.all.forEach(function (p) {
         var r = old[p.key]; if (!r) return;
-        if (r.m === RV.mark(p) && Array.isArray(r.p) && Array.isArray(r.r)) { r.h = r.h || {}; C.recs[p.key] = r; } else C.dropped++;
+        if (r.m === RV.mark(p) && Array.isArray(r.p) && Array.isArray(r.r)) {
+          r.h = r.h || {}; C.recs[p.key] = r;
+          // Searched before 2.0.2 with the note as part of the surname, so that search doesn't count
+          if (r.s && !r.n && RV.who(p).note) r.s = '';
+        } else C.dropped++;
       });
       if (C.list.some(function (p) { return statusOf(p) === 'review'; })) C.filter = 'review';
     }
@@ -71,7 +75,7 @@
     return api(q).then(function (res) {
       var out = RV.readSearch(res);
       out.found.forEach(function (pr) { if (GONE[pr.Name]) { out[GONE[pr.Name] === 'living' ? 'living' : 'priv']++; return; } if (!HAS_BIO[pr.Name]) P[pr.Name] = pr; RV.addCandidate(r, pr.Name); });
-      r.s = UI.today(); r.v = out.priv; r.l = out.living; r.x = out.more;
+      r.s = UI.today(); if (RV.who(p).note) r.n = 1; r.v = out.priv; r.l = out.living; r.x = out.more;
       return true;
     });
   }
@@ -394,6 +398,8 @@
     if (C.err) d.appendChild(el('div', { class: 'warn', role: 'alert', text: C.err }));
     if (C.note && C.note.key === p.key && C.note.text && r.a) d.appendChild(el('div', { class: 'soft2', role: 'status', text: C.note.text }));
 
+    var who = RV.who(p);
+    if (who.note) d.appendChild(el('div', { class: 'soft2' }, ['Searches use the surname ', el('strong', { text: who.LastNameAtBirth }), ', without "' + who.note + '", which looks like a note. If it is part of the name, use Search another way below.']));
     var can = searchable(p), sb = btn(r.s ? 'Search again' : 'Search WikiTree for ' + p.name, r.s ? 'btn-secondary' : 'btn-primary', function () { oneRequest(p, function () { return search(p); }); });
     sb.disabled = C.busy;
     var next = visibleNext(p);
