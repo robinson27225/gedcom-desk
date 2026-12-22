@@ -212,7 +212,7 @@ RV.assess = function (who, pr, gfam, wfam) {
 };
 
 /* ---------- Decisions ----------
-   One record for each GEDCOM person, holding WikiTree IDs only, never names or dates:
+   One record for each GEDCOM person, holding WikiTree IDs and any sources the member typed (t), never names or dates:
    m mark, a accepted ID, r rejected IDs, p IDs still to review, s date searched,
    v private results, l results that may be living, x more results than were loaded,
    n 1 when searched without a note that was in the surname,
@@ -327,6 +327,22 @@ RV.formDate = function (text) {
   var m = /^(?:(about|before|after) )?((?:\d{1,2} )?(?:[A-Z][a-z]{2} )?\d{4})$/.exec(String(text || '').replace(/^~\s*/, 'about '));
   return m ? { date: m[2], status: { about: 'guess', before: 'before', after: 'after' }[m[1]] || '' } : { date: '', status: '' };
 };
+/* A source the member typed or pasted: one line, without a bullet or <ref> tags around it, because the draft
+   lists it as "* source" under <references />. */
+RV.cleanSource = function (text) {
+  var t = String(text || '').replace(/\s+/g, ' ').trim().replace(/^\*+\s*/, '');
+  var m = /^<ref(?:\s[^>]*)?>((?:(?!<\/?ref).)*)<\/ref>$/i.exec(t);
+  return (m ? m[1] : t).trim();
+};
+/* GF.sourceCheck again, counting the member's own sources (added) with the GEDCOM's. A pasted link to a
+   family tree often doesn't say "family tree", so its address is checked too. */
+RV.TREE_LINK = /familysearch\.org\/([a-z]{2}\/)?tree\b|ancestry(institution|library(edition)?)?\.[a-z.]+\/family-?tree|findmypast\.[a-z.]+\/family-?tree/i;
+RV.sourceCheck = function (ged, p, added) {
+  if (!added || !added.length) return p.srcCheck || { pre1700: false, needsSource: false, treeOnly: false };
+  var q = ged.people[p.key];
+  return GF.sourceCheck({ birth: q.birth, death: q.death, sources: q.sources.concat(added.map(function (x) { return RV.TREE_LINK.test(x) ? x + ' (family tree)' : x; })) });
+};
+
 /* The {{Unsourced}} box, with the country or state when the GEDCOM gives one. The template's page says: "it's
    best to enter a country, state, province or other place name. The template can support one or two parameters".
    The birth place comes first, then the death place if it is somewhere else. The place is the last part, or the
@@ -352,19 +368,21 @@ RV.unsourced = function (p) {
    (thomas-78801_add_child_2025.html) and from Sourcer's wikitree_content.js. They label the draft on
    the card and fill in the address (RV.addUrl). What is posted is RV.gedcomx, made from this.
    Never add the form's "action" (its value there is "save") or "wpEditToken". Only the member saves. */
-RV.draft = function (ged, p, target) {
+// added: sources the member typed for this person
+RV.draft = function (ged, p, target, added) {
+  added = added || []; var need = RV.sourceCheck(ged, p, added).needsSource;
   var s = p.sourcer, who = RV.who(p), given = String(s.name.given || '').split(' ').filter(Boolean);
   var wed = s.name.married.map(function (x) { return RV.surname(x).name; }).filter(Boolean);
   var b = RV.formDate(s.birth.date), d = RV.formDate(s.death.date), last = who.LastNameAtBirth;
   var clean = (s.name.given + ' ' + last).trim();
   var bio = p.bio.split('\n\n== Sources ==')[0].replace('== Biography ==\n', '').replace(/ in ~\s*(?=\d)/g, ' about ');
   if (p.name && bio.indexOf(p.name) === 0) bio = clean + bio.slice(p.name.length);
-  // With only a family tree behind a pre-1700 person, no source is listed, so the member adds a real one
-  var src = p.srcCheck && p.srcCheck.needsSource ? '' : s.sources.map(function (x) { return '* ' + x.replace(/\s*\n\s*/g, ' '); }).join('\n');
+  // With only a family tree behind a pre-1700 person, the GEDCOM's sources aren't listed, so the member adds a real one
+  var src = (need ? [] : s.sources).concat(added).map(function (x) { return '* ' + x.replace(/\s*\n\s*/g, ' '); }).join('\n');
   // In the form's Advanced Option, mSources is one box for the whole text, not just the sources.
   // {{Unsourced}} goes straight above == Biography ==. Pre-1700 people get it whenever they
   // have no reliable source, so also when their only sources are family trees (the "source needed" flag).
-  var text = (!p.sourceCount || (p.srcCheck && p.srcCheck.needsSource) ? RV.unsourced(p) + '\n' : '') + '== Biography ==\n' + bio.trim() + '\n\n== Sources ==\n<references />' + (src ? '\n' + src : '');
+  var text = (!(p.sourceCount + added.length) || need ? RV.unsourced(p) + '\n' : '') + '== Biography ==\n' + bio.trim() + '\n\n== Sources ==\n<references />' + (src ? '\n' + src : '');
   var out = [
     ['mFirstName', 'First name', given[0]], ['mMiddleName', 'Middle name', given.slice(1).join(' ')],
     ['mLastNameAtBirth', 'Last name at birth', last], ['mLastNameCurrent', 'Current last name', (p.sex === 'F' && wed[wed.length - 1]) || last],

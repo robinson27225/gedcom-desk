@@ -20,7 +20,7 @@ It runs at https://apps.wikitree.com/apps/robinson27225/gedcom-desk/
 - `sourcer-support/`: the WikiTree Sourcer change that lets Sourcer read GEDCOM Desk (pull request #574 on RobPavey/wikitree-sourcer).
 
 ## Privacy
-The GEDCOM and CC7 files are read in the browser and are not uploaded. A search sends one person's name and birth or death date to the WikiTree API. Match decisions are saved in the browser as WikiTree IDs. Signing in happens at api.wikitree.com, and the browser keeps only the member's user ID and WikiTree ID. People who may be living (no death recorded, and born in the last 100 years) are left out of everything shown, sent, or exported. Only what someone chooses to send as a work list goes to the shared sheet.
+The GEDCOM and CC7 files are read in the browser and are not uploaded. A search sends one person's name and birth or death date to the WikiTree API. Match decisions are saved in the browser as WikiTree IDs, with any sources the member types. Signing in happens at api.wikitree.com, and the browser keeps only the member's user ID and WikiTree ID. People who may be living (no death recorded, and born in the last 100 years) are left out of everything shown, sent, or exported. Only what someone chooses to send as a work list goes to the shared sheet.
 
 ## Credits
 The likely and unlikely match rules, and the idea of showing each match's sources and family, come from Suggested Matches Filters by Ian Beacall in the [WikiTree Browser Extension](https://github.com/wikitree/wikitree-browser-extension) (MIT License).

@@ -2,6 +2,10 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 2.4.0 (not yet released)
+- Add a source to the draft's text. Type or paste it on the person's card, above the Add button. It is listed under == Sources == and can be removed. Sources are kept in this browser with the person's other decisions.
+- Added sources count in the same tests as the GEDCOM's own. {{Unsourced}} comes off once there is a source. For pre-1700 people, {{Unsourced}} and the "Pre-1700: source needed" flag in Compare come off only for a source that isn't a family tree. Shared work still looks at the GEDCOM's sources only.
+
 ## 2.3.1 (not yet released)
 - {{Unsourced}} also goes on every pre-1700 person without a reliable source, including people whose only sources are family trees. This is the same test as the "Pre-1700: source needed" flag.
 

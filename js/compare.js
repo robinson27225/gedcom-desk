@@ -22,18 +22,20 @@
   function wtUrl(id) { return 'https://www.wikitree.com/wiki/' + encodeURIComponent(id); }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many || one + 's'); }
 
-  /* ---------- Saved decisions (WikiTree IDs only, in this browser) ---------- */
+  /* ---------- Saved decisions (WikiTree IDs and the sources a member typed, in this browser) ---------- */
   function readAll() { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { return {}; } }
   function save() {
     var all = readAll(), keep = {};
-    Object.keys(C.recs).forEach(function (k) { var r = C.recs[k]; if (r.a || r.r.length || r.p.length || r.s) keep[k] = r; });
+    Object.keys(C.recs).forEach(function (k) { var r = C.recs[k]; if (r.a || r.r.length || r.p.length || r.s || (r.t && r.t.length)) keep[k] = r; });
     all[C.name] = keep;
     try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (e) { UI.showError('This browser would not save your decisions, so they will be lost when you close the page.'); }
   }
   function rec(p) { return C.recs[p.key] || (C.recs[p.key] = RV.newRec(RV.mark(p))); }
   function statusOf(p) { return RV.status(C.recs[p.key]); }
-  // Pre-1700 with no reliable source in the GEDCOM. Not for people already matched to a profile.
-  function needsSource(p) { return !!(p.srcCheck && p.srcCheck.needsSource) && statusOf(p) !== 'matched'; }
+  function addedOf(p) { return (C.recs[p.key] || {}).t || []; }
+  function srcCheck(p) { return RV.sourceCheck(C.ged, p, addedOf(p)); }
+  // Pre-1700 with no reliable source in the GEDCOM or added here. Not for people already matched to a profile.
+  function needsSource(p) { return srcCheck(p).needsSource && statusOf(p) !== 'matched'; }
   function person(key) { return C.byKey[key] || null; }
   function famOf(p) { return C.fam[p.key] || (C.fam[p.key] = RV.family(C.ged, p.key)); }
   // Which close relatives still need searching or reviewing before this person can be added
@@ -403,6 +405,7 @@
   /* Send the draft to WikiTree's add-person form in a new tab. The address is the same one a plain link
      uses, so if WikiTree ignores the draft, the form should still open for the right relative. */
   function sendDraft(p, t) {
+    takeSource(p);
     var ged = C.ged, name = 'gedcomDeskAdd' + Date.now(), tab = window.open('about:blank', name);
     if (!tab) { C.err = 'The browser blocked the new tab. Allow pop-ups for this page, then try again.'; render(); return; }
     oneRequest(p, function () {
@@ -416,14 +419,14 @@
     });
   }
   function postDraft(p, t, target, relId) {
-    var draft = RV.draft(C.ged, p, t), f = el('form', { method: 'POST', target: target, action: RV.addUrl(draft, relId, t && t.who, GDM.testing && C.plain) }); f.hidden = true;
+    var draft = RV.draft(C.ged, p, t, addedOf(p)), f = el('form', { method: 'POST', target: target, action: RV.addUrl(draft, relId, t && t.who, GDM.testing && C.plain) }); f.hidden = true;
     var i = el('textarea', { name: 'data' }); i.value = JSON.stringify(RV.gedcomx(draft)); f.appendChild(i);
     document.body.appendChild(f); f.submit(); f.remove();
     C.sent[p.key] = true; C.open[p.key + '|draft'] = true;
   }
   /* Someone with no matched relative. With no "u" or "who", Special:EditFamily is WikiTree's own page for
      adding a new person: its Add menu links there. No API request is needed. */
-  function addAlone(p) { C.err = ''; postDraft(p, null, '_blank', ''); render(); }
+  function addAlone(p) { takeSource(p); C.err = ''; postDraft(p, null, '_blank', ''); render(); }
   function recordNew(p, id) {
     oneRequest(p, function () {
       return profileById(id).then(function (pr) {
@@ -451,10 +454,33 @@
       }
     } else {
       box.appendChild(el('div', { text: g.checked ? 'Reviewed: ' + (g.checked === 1 ? 'the 1 close relative has' : 'the ' + g.checked + ' close relatives have') + ' been reviewed.' : 'Reviewed: there are no close relatives to review.' }));
+      if (!RV.cantAdd(p, GDM.member(), PRE1700_OK)) box.appendChild(sourceBox(p));
       addButtons(p, box);
     }
     if (cant.length) box.appendChild(el('div', { class: 'sub', text: 'Not checked: ' + cant.join(', and ') + '.' }));
     return box;
+  }
+  /* Sources the member adds to the draft's text. Kept in this browser with the person's other decisions. */
+  // Add what is in the source box, if anything. The Add to WikiTree buttons do this too, so a typed source isn't left behind.
+  function takeSource(p) {
+    var t = $('cmpSrc'), x = t ? RV.cleanSource(t.value) : '', r = rec(p); if (!x) return false;
+    t.value = ''; r.t = r.t || []; if (r.t.indexOf(x) < 0) r.t.push(x);
+    C.open[p.key + '|draft'] = true; save(); return true;
+  }
+  function sourceBox(p) {
+    var list = addedOf(p), check = srcCheck(p), t = el('textarea', { id: 'cmpSrc', class: 'form-control form-control-sm', rows: '3' });
+    return el('div', null, [
+      list.length ? el('div', { class: 'sub', text: 'Sources you added' }) : null,
+      el('ul', { class: 'mb-1 ps-3' }, list.map(function (x, i) {
+        return el('li', { class: 'famline' }, [x + ' ', btn('Remove', 'btn-secondary', function () { rec(p).t.splice(i, 1); C.err = ''; save(); render(); }, 'Remove the source ' + x.slice(0, 80))]);
+      })),
+      list.length && check.needsSource ? el('div', { class: 'warn', role: 'status', text: 'What you added looks like a family tree, which never counts as reliable for pre-1700 profiles. {{Unsourced}} stays until you add a reliable source.' }) : null,
+      el('form', { onsubmit: function (e) {
+        e.preventDefault();
+        if (takeSource(p)) { C.err = ''; render(); } else t.focus();
+      } }, [el('label', { for: 'cmpSrc', text: 'Add a source to the text' }), t,
+        el('div', { class: 'd-flex flex-wrap gap-2 align-items-center mt-1' }, [el('button', { type: 'submit', id: 'cmpSrcAdd', class: 'btn btn-secondary btn-sm', text: 'Add source' }), el('span', { class: 'sub', text: 'Type or paste one source at a time. It goes under == Sources ==.' })])])
+    ]);
   }
   function addButtons(p, box) {
     var why = RV.cantAdd(p, GDM.member(), PRE1700_OK);
@@ -481,7 +507,7 @@
       box.appendChild(el('div', { class: 'form-check sub' }, [only, el('label', { for: 'cmpPlain', class: 'form-check-label', text: 'Testing: send nothing the Browser Extension can use, to see what WikiTree fills in by itself' })]));
     }
     box.appendChild(fold(p.key + '|draft', '', ['See the draft'], function () {
-      return RV.draft(C.ged, p, to[0] || null).filter(function (x) { return x[1]; }).map(function (x) {
+      return RV.draft(C.ged, p, to[0] || null, addedOf(p)).filter(function (x) { return x[1]; }).map(function (x) {
         if (x[0] !== 'mSources') return el('div', { class: 'famline' }, [el('strong', { text: x[1] + ': ' }), x[0].indexOf('mStatus') === 0 ? { guess: 'uncertain', before: 'before this date', after: 'after this date' }[x[2]] : x[2]]);
         var t = el('textarea', { class: 'form-control form-control-sm', readonly: '', rows: '8', 'aria-label': x[1] }); t.value = x[2];
         return el('div', { class: 'famline' }, [el('strong', { text: x[1] + ':' }), t]);
@@ -527,7 +553,7 @@
   var drawnFor = '';
   function renderCard() {
     var d = $('cmpDetail'), at = document.activeElement, inside = d.contains(at), id = inside ? at.id : '', typed = {};
-    if (drawnFor === C.sel) d.querySelectorAll('input').forEach(function (i) { typed[i.id] = i.value; });
+    if (drawnFor === C.sel) d.querySelectorAll('input, textarea[id]').forEach(function (i) { typed[i.id] = i.value; });
     drawCard(d); drawnFor = C.sel;
     Object.keys(typed).forEach(function (k) { var i = $(k); if (i) i.value = typed[k]; });
     if (inside) { var t = (id && $(id)) || d.querySelector('h2'); if (t) t.focus({ preventScroll: true }); }
@@ -540,7 +566,7 @@
     d.appendChild(el('div', null, [el('span', { class: 'chip ' + chipOf(p)[0], text: chipOf(p)[1] }), r.s ? el('span', { class: 'sub', text: ' Searched ' + r.s }) : null]));
     d.appendChild(gedBox(p));
     if (p.pre1500) d.appendChild(UI.pre1500Note());
-    if (needsSource(p)) d.appendChild(UI.pre1700Note(p.srcCheck.treeOnly));
+    if (needsSource(p)) d.appendChild(UI.pre1700Note(srcCheck(p).treeOnly));
     var dn = UI.deathNote(p, function () { C.sel = ''; }); if (dn) d.appendChild(dn);
     if (C.err) d.appendChild(el('div', { class: 'warn', role: 'alert', text: C.err }));
     if (C.note && C.note.key === p.key && C.note.text && r.a) d.appendChild(el('div', { class: 'soft2', role: 'status', text: C.note.text }));

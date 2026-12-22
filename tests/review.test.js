@@ -211,3 +211,14 @@ test("people with no source get {{Unsourced}} above the biography, with up to tw
   assert.equal(RV.unsourced({ birthPlace: "York, England", deathPlace: "Hull, england" }), "{{Unsourced|England}}");
   assert.equal(RV.addUrl([["mFirstName", "", "Ann"]], 20, "child", true), "https://www.wikitree.com/index.php?title=Special:EditFamily&u=20&appId=GEDCOMDesk&who=child");
 });
+test("a source the member adds goes in the text and takes off {{Unsourced}} by the same test", () => {
+  const g = GF.parseGED("0 HEAD\n0 @N@ INDI\n1 NAME New /Duggleby/\n1 BIRT\n2 DATE 1815\n0 @O@ INDI\n1 NAME Old /Duggleby/\n1 BIRT\n2 DATE 1612\n1 SOUR Ancestry Family Trees\n0 TRLR"), list = GF.build(g, []);
+  const run = (k, added) => { const p = list.find((x) => x.key === k); return [RV.draft(g, p, null, added).find((x) => x[0] === "mSources")[2], RV.sourceCheck(g, p, added).needsSource]; };
+  const ends = (t) => t.split("<references />")[1], un = (t) => t.startsWith("{{Unsourced}}\n== Biography ==");
+  let [t, need] = run("@N@", []); assert.deepEqual([un(t), need, ends(t)], [true, false, ""]);
+  [t, need] = run("@N@", ["1841 census"]); assert.deepEqual([un(t), need, ends(t)], [false, false, "\n* 1841 census"]);
+  for (const tree of ["FamilySearch Family Tree", "https://www.familysearch.org/en/tree/person/details/ABCD-123", "https://www.ancestry.co.uk/family-tree/person/tree/1/person/2/facts"]) { [t, need] = run("@O@", [tree]); assert.deepEqual([un(t), need, ends(t)], [true, true, "\n* " + tree]); }
+  [t, need] = run("@O@", ["Parish register, https://www.familysearch.org/ark:/61903/1:1:ABCD"]); assert.deepEqual([un(t), need], [false, false]);
+  assert.equal(ends(t), "\n* Ancestry Family Trees\n* Parish register, https://www.familysearch.org/ark:/61903/1:1:ABCD");
+  assert.deepEqual([" * A\n  b ", '<ref name="x">C</ref>', "<ref>A</ref> <ref>B</ref>", " "].map(RV.cleanSource), ["A b", "C", "<ref>A</ref> <ref>B</ref>", ""]);
+});
