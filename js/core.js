@@ -179,7 +179,8 @@ GF.match = function (ged, cc7) {
     var status = 'missing';
     if (best) status = bestScore >= 9 ? 'match' : 'possible';
     out[id] = { status: status, wtid: best ? best.wtid : '', score: bestScore, cc7: best ? best.row : null,
-      why: status === 'possible' ? 'The name or dates are a little different on WikiTree (' + GF.cc7Name(best.row) + '). Check that it is the same person.' : '' };
+      why: status === 'possible' ? 'The name or dates are a little different on WikiTree (' + GF.cc7Name(best.row) + '). Check that it is the same person.' : '',
+      note: status === 'possible' ? 'The name or dates are a little different on WikiTree. Check that it is the same person.' : '' };
   });
   GF.matchByDates(ged, idx, out);
   GF.matchByFamily(ged, idx, out);
@@ -233,7 +234,8 @@ GF.matchByFamily = function (ged, idx, out) {
     used[k.c.wtid] = true;
     var row = k.c.row, nm = (row['Given Name(s)'] + ' ' + (row['Last name at birth'] !== row['Current last name'] && row['Current last name'] ? '(' + row['Last name at birth'] + ') ' + row['Current last name'] : row['Last name at birth'])).trim();
     out[k.id] = { status: 'possible', wtid: k.c.wtid, score: Math.round(k.score), cc7: row, byFamily: true,
-      why: 'WikiTree has ' + nm + ' at the right distance to be the ' + GF.INV[k.a.role] + ' of ' + k.a.wtid + ', and ' + k.dateNote + '. Check that it is the same person.' };
+      why: 'WikiTree has ' + nm + ' at the right distance to be the ' + GF.INV[k.a.role] + ' of ' + k.a.wtid + ', and ' + k.dateNote + '. Check that it is the same person.',
+      note: 'A profile on WikiTree is at the right distance to be this person, and ' + k.dateNote + '. Check that it is the same person.' };
   });
 };
 /* Letter-pair likeness of two words, 0 to 1 (Moses and Moise 0.5, Grenia and Grenier 0.73). */
@@ -312,7 +314,8 @@ GF.matchByDates = function (ged, idx, out) {
     var row = k.c.row, nm = (row['Given Name(s)'] + ' ' + (row['Last name at birth'] !== row['Current last name'] && row['Current last name'] ? '(' + row['Last name at birth'] + ') ' + row['Current last name'] : row['Last name at birth'])).trim();
     var why = k.why.slice(), last = why.pop();
     out[k.id] = { status: 'possible', wtid: k.c.wtid, score: Math.round(k.score), cc7: row, byDates: true,
-      why: 'The name is spelled differently on WikiTree (' + nm + '), but ' + (why.length ? why.join(', ') + ', and ' : '') + last + '.' };
+      why: 'The name is spelled differently on WikiTree (' + nm + '), but ' + (why.length ? why.join(', ') + ', and ' : '') + last + '.',
+      note: 'The name is spelled differently on WikiTree, but the dates or the family fit. Check that it is the same person.' };
   });
 };
 GF.relatives = function (ged, id) {
@@ -437,7 +440,7 @@ GF.build = function (ged, cc7) {
     var copy = fields.filter(function (f) { return f.value; }).map(function (f) { return f.label + ': ' + f.value; }).join('\n');
     list.push({
       key: id, name: GF.fullName(p), sur: GF.norm(p.surname), giv: GF.norm(p.given), birthIso: bd.date, deathIso: dd.date, sex: p.sex, birthText: bd.text || '', birthPlace: p.birth.place, deathText: dd.text || '', deathPlace: p.death.place,
-      by: by || 9999, status: r.status, why: r.why || '', wtid: r.wtid, wtUrl: r.wtid ? 'https://www.wikitree.com/wiki/' + encodeURIComponent(r.wtid) : '',
+      by: by || 9999, status: r.status, why: r.why || '', note: r.note || '', wtid: r.wtid, wtUrl: r.wtid ? 'https://www.wikitree.com/wiki/' + encodeURIComponent(r.wtid) : '',
       anchors: anchors, firstAnchor: anchors[0] || null, living: living, fsid: p.fsid,
       fsUrl: p.fsid ? 'https://www.familysearch.org/tree/person/details/' + p.fsid : '',
       fields: fields, bio: bio, copy: copy, sourceCount: p.sources.length, sourcer: GF.sourcerData(ged, id),
@@ -448,6 +451,45 @@ GF.build = function (ged, cc7) {
   var rank = { missing: 0, possible: 1, match: 2 };
   list.sort(function (a, b) { return rank[a.status] - rank[b.status] || (b.anchors.length ? 1 : 0) - (a.anchors.length ? 1 : 0) || a.by - b.by || (a.name < b.name ? -1 : 1); });
   return list;
+};
+/* ---------- What a work list may share ----------
+   A CC7 file made while signed in can name private profiles, so nothing from it goes to the shared sheet until
+   the API, asked without a sign-in, says the profile is public. getProfile.md: "Privacy_IsAtLeastPublic: True if
+   Privacy >= 50". The notes for the sheet ("note", next to "why") never hold a WikiTree name or ID. */
+GF.readPublic = function (res, ids) {
+  var r = res && res[0];
+  if (!r || !r.people || r.status) throw new Error(r && r.status ? 'WikiTree said: ' + String(r.status).slice(0, 200) : 'WikiTree sent an answer GEDCOM Desk can\'t read');
+  var keys = r.resultByKey || r.resultsByKey || {}, byId = {}, out = {};
+  Object.keys(r.people).forEach(function (k) { byId[r.people[k].Id] = r.people[k]; });
+  ids.forEach(function (id) {
+    var pr = keys[id] && byId[keys[id].Id];
+    out[id.toLowerCase()] = !!pr && Number(pr.Privacy) >= 50;
+  });
+  return out;
+};
+/* What one person's row may say, given what is known: pub maps an ID in lowercase to true or false.
+   check: IDs to look up before the row can be made. leaveOut: the only match isn't public. */
+GF.shareable = function (p, pub, doneId) {
+  function is(id) { return pub[id.toLowerCase()]; }
+  var out = { check: [], leaveOut: false, anchor: null, wtid: '', doneId: '', others: [] };
+  if (p.status === 'possible') {
+    if (is(p.wtid) === undefined) out.check.push(p.wtid);
+    else if (is(p.wtid)) out.wtid = p.wtid;
+    else { out.leaveOut = true; return out; }
+    (p.wtids || []).forEach(function (id) {
+      if (id.toLowerCase() === p.wtid.toLowerCase()) return;
+      if (is(id) === undefined) out.check.push(id); else if (is(id)) out.others.push(id);
+    });
+  } else {
+    // The closest relative with a public profile
+    for (var i = 0; i < p.anchors.length; i++) {
+      var ok = is(p.anchors[i].wtid);
+      if (ok === undefined) { out.check.push(p.anchors[i].wtid); break; }
+      if (ok) { out.anchor = p.anchors[i]; break; }
+    }
+  }
+  if (doneId) { if (is(doneId) === undefined) out.check.push(doneId); else if (is(doneId)) out.doneId = doneId; }
+  return out;
 };
 if (typeof module !== 'undefined') module.exports = GF;
 if (typeof window !== 'undefined') window.GF = GF;

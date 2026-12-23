@@ -2,6 +2,16 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 1.7.2 (not yet released)
+- **Private profiles stay out of work lists.** A CC7 file made while signed in can include private profiles. Until now, a work list could carry their WikiTree IDs, and their names in the Notes column.
+  - Notes no longer have names or IDs from the CC7 file.
+  - Before a list is sent, GEDCOM Desk asks the WikiTree API, without a sign-in, which profiles are public. That is one request for up to 100 profiles, with a click for each further 100. If the check fails, nothing is sent.
+  - A possible match with a profile that isn't public is left out of the list. For someone who needs a profile, "From profile" uses the closest relative who is public. The page says how many were left out.
+  - If the CC7 file is for someone else's profile that isn't public, that ID is left out of the tab name and the Index tab.
+  - A new WikiTree ID typed in a work list is checked before it is saved (one request).
+- Lists made before this version are not changed.
+- The sheet's script hasn't changed, so it doesn't need updating.
+
 ## 1.7.1 (not yet released)
 - Sort by more than one column, in the GEDCOM list and in work lists. Click a header to add it to the sort, for example Died and then Status. A second click reverses that column, and a third takes it off. Small numbers on the headers show the order, and a line above the table says what it is sorted by, with a Clear sorting button.
 - A filter box under each column header keeps only the rows whose text in that column contains what is typed. In Born, Died, and Degrees, a number with <, >, <=, >=, or = compares the year or degree, for example <1700 or <=6. Column filters work together with the tabs and the search box.

@@ -14,7 +14,7 @@ It runs at https://apps.wikitree.com/apps/robinson27225/gedcom-desk/
 - `sourcer-support/`: the WikiTree Sourcer change that lets Sourcer read GEDCOM Desk (pull request #574 on RobPavey/wikitree-sourcer).
 
 ## Privacy
-The GEDCOM and CC7 files are read in the browser and are not uploaded. People who may be living (no death recorded, and born in the last 100 years) are left out of everything shown, sent, or exported. Only what someone chooses to send as a work list goes to the shared sheet.
+The GEDCOM and CC7 files are read in the browser and are not uploaded. People who may be living (no death recorded, and born in the last 100 years) are left out of everything shown, sent, or exported. Only what someone chooses to send as a work list goes to the shared sheet. Before it is sent, the WikiTree API is asked, without a sign-in, which of the WikiTree IDs are public (one request for up to 100 IDs), and the others are left out. The list never has names from WikiTree.
 
 ## License
 MIT License. See LICENSE.

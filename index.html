@@ -107,7 +107,7 @@
 
     <section class="form-group-box desk">
       <h2 class="h5">3. Send the Work List to the GEDCOM Desk Sheet</h2>
-      <p class="form-text mt-0">This adds a new tab to the shared sheet with everyone who needs a profile, plus columns to claim people and mark them done. Teammates work from the sheet and don't need the files.</p>
+      <p class="form-text mt-0">This adds a new tab to the shared sheet with everyone who needs a profile, plus columns to claim people and mark them done. Teammates work from the sheet and don't need the files. First, GEDCOM Desk checks which WikiTree profiles are public, up to 100 for each click. Any that aren't public are left out, and you'll see how many.</p>
       <div class="row g-3 align-items-end">
         <div class="col-lg-3"><label for="who" class="form-label">Your WikiTree ID</label><input id="who" class="form-control" type="text" placeholder="e.g. Robinson-27225" autocomplete="off"></div>
         <div class="col-lg-4"><label for="tabname" class="form-label">Tab name</label><input id="tabname" class="form-control" type="text" autocomplete="off"></div>
@@ -126,7 +126,7 @@
     </div>
 
     <div id="exportBox" class="form-group-box" hidden>
-      <label for="exp" class="form-label">Everyone who needs a profile, as a spreadsheet. Click in the box, copy, and paste into Google Sheets or Excel.</label>
+      <label for="exp" class="form-label">Everyone who needs a profile, as a spreadsheet. Click in the box, copy, and paste into Google Sheets or Excel. It isn't checked for private profiles, so check it before you share it.</label>
       <textarea id="exp" class="form-control mono" readonly></textarea>
     </div>
 
