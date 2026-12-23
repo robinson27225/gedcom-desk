@@ -432,10 +432,12 @@
      apps.wikitree.com, so this works on the Apps server but not from a copy on your computer. */
   var WT_API = GF.WT.api, WT_APP = 'GEDCOMDesk';
   var WT_FIELDS = 'Name,FirstName,MiddleName,LastNameAtBirth,LastNameCurrent,BirthDate,DeathDate,BirthLocation,DeathLocation,BirthDateDecade,DeathDateDecade,IsLiving';
+  /* The development site asks for its own password (WT-2860). The browser adds it if the member has already typed it
+     there, so it is never in this app. 'include' is what lets the browser do that. It also sends a sign-in to that site. */
   function wtApi(params, address) {
     params.appId = WT_APP;
     var q = Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
-    return fetch((address || WT_API) + '?' + q).then(function (r) { if (!r.ok) throw new Error('WikiTree answered ' + r.status); return r.json(); });
+    return fetch((address || WT_API) + '?' + q, { credentials: GF.WT.dev && !address ? 'include' : 'omit' }).then(function (r) { if (!r.ok) throw new Error('WikiTree answered ' + r.status); return r.json(); });
   }
   function wtYear(d) { var m = String(d || '').match(/^(\d{4})/); return m && m[1] !== '0000' ? m[1] : ''; }
   function wtLine(pr) {
@@ -495,7 +497,7 @@
       });
       if (total > list.length) out.appendChild(el('div', { class: 'muted', text: 'Showing ' + list.length + ' of ' + total + '. Open WikiTree\'s own search to see the rest.' }));
     }
-    function fail(err) { out.textContent = ''; out.appendChild(el('div', { class: 'warn', text: 'WikiTree couldn\'t be checked (' + err.message + '). ' + (GF.WT.dev ? 'This test copy uses WikiTree\'s development site, which may not accept requests from this page yet.' : 'This works on the Apps server only.') })); }
+    function fail(err) { out.textContent = ''; out.appendChild(el('div', { class: 'warn', text: 'WikiTree couldn\'t be checked (' + err.message + '). ' + GF.reachHelp('This works on the Apps server only.') })); }
     var sb = el('button', { type: 'button', class: 'btn btn-secondary btn-sm', text: 'Search WikiTree for ' + (who.given.split(' ')[0] + ' ' + who.surname).trim(), onclick: function () {
       out.textContent = 'Searching WikiTree…';
       // Name, gender, and full dates go to WikiTree's search. Its results are then checked here:

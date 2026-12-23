@@ -7,6 +7,10 @@ GF.site = function (cfg, path) {
   return dev ? { dev: true, www: cfg.TEST_SITE, api: cfg.TEST_SITE + '/api.php' } : { dev: false, www: 'https://www.wikitree.com', api: 'https://api.wikitree.com/api.php' };
 };
 GF.WT = typeof window === 'undefined' ? GF.site({}, '') : GF.site(window.DESK_CONFIG || {}, window.location.pathname);
+/* What to say after a request to WikiTree fails. The browser gives the same error for a missing password as for no connection. */
+GF.reachHelp = function (real) {
+  return GF.WT.dev ? 'This test copy uses WikiTree\'s development site, which has its own password. Open dev-www.wikitree.com in this browser, type that password if it asks, then try again here. If it still fails, that site may not accept requests from this page.' : real;
+};
 GF.parseCSV = function (text) {
   var rows = [], row = [], f = '', q = false, i, c;
   text = text.replace(/^﻿/, '');

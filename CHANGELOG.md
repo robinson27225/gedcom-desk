@@ -2,6 +2,11 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 2.6.2 (not yet released)
+- The test copy can use the development site's password (WT-2860). The browser adds it to searches, if you have opened dev-www.wikitree.com in that browser first. The password is never typed into GEDCOM Desk, and isn't in its files.
+- When the test copy can't reach the development site, the message says to open that site first. The yellow note has a link to it.
+- Copies that use the real WikiTree work as before, and the number of requests hasn't changed.
+
 ## 2.6.1 (not yet released)
 - **Private profiles stay out of work lists.** A CC7 file made while signed in can include private profiles. Until now, a work list could carry their WikiTree IDs, and their names in the Notes column.
   - Notes no longer have names or IDs from the CC7 file.

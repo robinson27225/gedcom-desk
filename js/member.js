@@ -7,7 +7,8 @@
    Requests: 2 after signing in (confirm the code, then getUserInfo), and the same number each
    time the page opens while signed in (check the sign-in, then getUserInfo). Signing out is 1.
    These requests carry the sign-in, and so do the searches in Compare with WikiTree while someone is signed
-   in, so WikiTree can include private profiles that member may see. Shared work's requests never do. */
+   in, so WikiTree can include private profiles that member may see. Shared work's requests never do,
+   except on the development site, where the browser needs the same setting to add that site's password. */
 (function () {
   var API = GF.WT.api, KEY = 'gedcomDeskUser' + (GF.WT.dev ? 'Dev' : ''), TKEY = 'gedcomDeskTryAs', CFG = window.DESK_CONFIG || {};
   function as(level, honor, pre1700, pre1500) { return { level: level, honor: honor, pre1700: pre1700, pre1500: pre1500 }; }
@@ -42,7 +43,7 @@
   }
   function run(job) {
     M.busy = true;
-    job.catch(function (err) { M.err = 'Your WikiTree sign-in couldn\'t be checked (' + err.message + '). ' + (GF.WT.dev ? 'The development site may not accept requests from this page yet.' : 'Signing in works on the Apps server only.'); }).then(function () { M.busy = false; M.onChange(); });
+    job.catch(function (err) { M.err = 'Your WikiTree sign-in couldn\'t be checked (' + err.message + '). ' + GF.reachHelp('Signing in works on the Apps server only.'); }).then(function () { M.busy = false; M.onChange(); });
   }
   M.signIn = function () {
     var f = document.createElement('form'); f.method = 'POST'; f.action = API;

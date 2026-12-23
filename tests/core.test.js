@@ -160,3 +160,9 @@ test("notes for the sheet have no name or ID from WikiTree", () => {
     assert.doesNotMatch(p.note, /Quill|Annette|Zed|Else|-\d/);
   }
 });
+
+test("no file has a site password in it", () => {
+  const fs = require("node:fs"), path = require("node:path"), root = path.join(__dirname, "..");
+  const files = ["index.html", ...fs.readdirSync(path.join(root, "js")).map((f) => "js/" + f)];
+  for (const f of files) assert.doesNotMatch(fs.readFileSync(path.join(root, f), "utf8"), /https?:\/\/[^/\s"']*:[^/\s"']*@|Authorization|Basic [A-Za-z0-9+/]{8}/, f);
+});

@@ -14,7 +14,7 @@
    the real WikiTree. To point the test copy at the real WikiTree, set TEST_SITE to "".
    VERSION and RELEASED show in the page footer. */
 window.DESK_CONFIG = {
-  VERSION: "2.6.1",
+  VERSION: "2.6.2",
   RELEASED: "Not yet released",
   SEARCH_BATCH: 10,
   ADD_PRE1700: true,

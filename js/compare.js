@@ -99,7 +99,7 @@
   function showReqs() {
     $('cmpReq').textContent = 'Each person is one request to WikiTree. WikiTree IDs in the GEDCOM are checked together in one more. Opening a person with possible matches is up to 3. ' + plural(C.reqs, 'request') + ' so far on this page.';
   }
-  function failText(err) { return err.said ? err.message : 'WikiTree couldn\'t be reached (' + err.message + '). ' + (GF.WT.dev ? 'This test copy uses WikiTree\'s development site, which may not accept requests from this page yet.' : 'Searching works on the Apps server only.'); }
+  function failText(err) { return err.said ? err.message : 'WikiTree couldn\'t be reached (' + err.message + '). ' + GF.reachHelp('Searching works on the Apps server only.'); }
 
   function search(p, over) {
     var q = RV.searchParams(RV.who(p), over);
