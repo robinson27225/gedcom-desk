@@ -9,13 +9,18 @@
    wants the same here.
    TEST_LEVELS: true shows a "Try as" menu for testing each member level. It never shows in the live
    folder (/gedcom-desk/). Set it to false before release.
+   TEST_FOLDER and TEST_SITE: the copy in the folder named TEST_FOLDER uses TEST_SITE, WikiTree's development
+   site, for searches, sign-in, profile links, and WikiTree's add-person form. Every other folder uses
+   the real WikiTree. To point the test copy at the real WikiTree, set TEST_SITE to "".
    VERSION and RELEASED show in the page footer. */
 window.DESK_CONFIG = {
-  VERSION: "2.5.2",
+  VERSION: "2.6.0",
   RELEASED: "Not yet released",
   SEARCH_BATCH: 10,
   ADD_PRE1700: true,
   TEST_LEVELS: true,
+  TEST_FOLDER: "gedcom-desk-2",
+  TEST_SITE: "https://dev-www.wikitree.com",
   DESK_URL: "https://script.google.com/macros/s/AKfycbwdtOUC9AcxET-WMDSMK2bHPmSbV_kn-7rAuLLKLW38nMuxcjAQQQqXo50uvoDgRgWFgw/exec",
   SHEET_URL: "https://docs.google.com/spreadsheets/d/1HqFZr9gQ6Mj8L_EQh80v14pDGMwCnJqu27wpwDch438/edit"
 };

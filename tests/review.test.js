@@ -152,10 +152,15 @@ test("nobody is ready until every close relative is searched and reviewed", () =
 });
 test("who can add whom: unknown means no", () => {
   const one = (d) => GF.build(GF.parseGED(`0 HEAD\n0 @A@ INDI\n1 NAME A /B/\n1 BIRT\n2 DATE ${d}\n1 DEAT Y\n0 TRLR`), [])[0];
-  const M = (l, a, b) => RV.readMember({ MemberLevel: l, Pre1700Certified: a, Pre1500Certified: b });
+  const me = { id: 978, name: "Casey-1" }, info = { user_id: 978, user_name: "Casey-1", is_email_confirmed: 1, is_guest: 0, is_family_member: 1, signed_honor_code: 1, is_pre1500_certified: 0, is_pre1700_certified: 1 };
+  const none = { level: null, honor: null, pre1700: null, pre1500: null };
+  const M = (l, a, b) => RV.readMember([{ user_id: 978, is_guest: l === "Guest Member" ? 1 : 0, is_family_member: l === "Guest Member" ? 0 : 1, is_pre1700_certified: a, is_pre1500_certified: b }], me);
   const ok = (d, m, on = true) => RV.cantAdd(one(d), m, on) === "";
-  assert.deepEqual(RV.readMember({ Id: 1 }), { level: null, pre1700: null, pre1500: null });
-  assert.deepEqual([ok("1850", null), ok("1850", RV.readMember({})), ok("1850", M("Guest Member", 0, 0)), ok("1850", M("Family Member", 0, 0)), ok("1850", M("Wiki Genealogist"))], [false, false, false, true, true]);
+  assert.deepEqual(RV.readMember([info], me), { level: "family", honor: true, pre1700: true, pre1500: false });
+  assert.deepEqual(RV.readMember([info], { id: "978" }).level, "family");
+  for (const [res, user] of [[[info], { id: 5 }], [[info], null], [[{ status: "error" }], me], [[], me], [null, me], ["x", me]]) assert.deepEqual(RV.readMember(res, user), none);
+  assert.deepEqual([RV.readMember([{ ...info, is_guest: undefined }], me).level, RV.readMember([{ ...info, is_guest: 1 }], me).level, RV.readMember([{ ...info, is_family_member: 0 }], me).level], [null, "guest", null]);
+  assert.deepEqual([ok("1850", null), ok("1850", RV.readMember({}, me)), ok("1850", M("Guest Member", 0, 0)), ok("1850", M("Family Member", 0, 0)), ok("1850", M("Wiki Genealogist"))], [false, false, false, true, true]);
   assert.deepEqual([ok("1650", M("Wiki Genealogist")), ok("1650", M("Wiki Genealogist", 0, 0)), ok("1650", M("Wiki Genealogist", 1, 0)), ok("BEF 1700", M("Wiki Genealogist", 0, 0)), ok("1650", M("Wiki Genealogist", 1, 1), false)], [false, false, true, false, false]);
   assert.deepEqual([ok("1450", M("Wiki Genealogist", 1, 0)), ok("1450", M("Wiki Genealogist", 1, 1)), ok("", M("Wiki Genealogist", 1, 1))], [false, true, false]);
 });
@@ -314,4 +319,10 @@ test("the draft uses the added baptism place as the birth place", () => {
   assert.equal(F(n, { t: [src], b: "York" }).mBirthLocation, "Hull");
   const d = RV.readProgress(RV.progressFile("f", { "@M@": { ...RV.newRec("m"), b: "York" } }, {}, "x", "2026-12-22"));
   assert.equal(d.people["@M@"].b, "York"); assert.equal(RV.isEmpty(d.people["@M@"]), false);
+});
+test("a progress file from the development site isn't loaded with the real one's", () => {
+  const f = JSON.parse(RV.progressFile("a.ged", {}, {}, "2.6.0", "2026-12-23"));
+  assert.equal(f.site, "www");
+  assert.throws(() => RV.readProgress(JSON.stringify({ ...f, site: "dev" })), /development site/);
+  delete f.site; assert.equal(RV.readProgress(JSON.stringify(f)).gedcom, "a.ged");
 });

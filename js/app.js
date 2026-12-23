@@ -230,7 +230,7 @@
     box.appendChild(res);
     return box;
   }
-  var DONE_KEY = 'gedcomDeskDone';
+  var DONE_KEY = 'gedcomDeskDone' + (GF.WT.dev ? 'Dev' : '');
   var doneCache = null;
   function doneAll() { if (doneCache) return doneCache; try { doneCache = JSON.parse(localStorage.getItem(DONE_KEY) || '{}') || {}; } catch (e) { doneCache = {}; } return doneCache; }
   function markOf(p) { return doneAll()[S.gedName + '|' + p.key] || null; }
@@ -374,7 +374,7 @@
     d.appendChild(el('div', null, [el('span', { class: 'chip ' + p.status, text: LABEL[p.status] }), p.deg != null ? ' ' + p.deg + ' degree' + (p.deg === 1 ? '' : 's') + ' from ' + S.degFrom : null]));
     var dn = doneOf(p), db = el('div', { class: 'donebox' });
     if (dn) {
-      db.appendChild(el('div', null, [el('span', { class: 'chip done', text: '✓ Done' }), ' ', dn.wtid ? link('https://www.wikitree.com/wiki/' + encodeURIComponent(dn.wtid), dn.wtid) : null, ' ' + (dn.at ? 'marked ' + dn.at : '')]));
+      db.appendChild(el('div', null, [el('span', { class: 'chip done', text: '✓ Done' }), ' ', dn.wtid ? link(GF.WT.www + '/wiki/' + encodeURIComponent(dn.wtid), dn.wtid) : null, ' ' + (dn.at ? 'marked ' + dn.at : '')]));
       db.appendChild(el('button', { type: 'button', class: 'btn btn-secondary btn-sm', text: 'Undo done', onclick: function () { setDone(p, null); render(); } }));
     } else {
       var cl = claimOf(p);
@@ -430,7 +430,7 @@
   /* Check WikiTree for a person: a name search, or one WikiTree ID. Each button press is one
      request to the WikiTree API (public data only, no sign-in). The API answers pages on
      apps.wikitree.com, so this works on the Apps server but not from a copy on your computer. */
-  var WT_API = 'https://api.wikitree.com/api.php', WT_APP = 'GEDCOMDesk';
+  var WT_API = GF.WT.api, WT_APP = 'GEDCOMDesk';
   var WT_FIELDS = 'Name,FirstName,MiddleName,LastNameAtBirth,LastNameCurrent,BirthDate,DeathDate,BirthLocation,DeathLocation,BirthDateDecade,DeathDateDecade,IsLiving';
   function wtApi(params) {
     params.appId = WT_APP;
@@ -473,10 +473,10 @@
     var label = who ? 'Add ' + who + ' of ' + wtid : 'Add person';
     return el('button', { type: 'button', class: 'btn btn-primary btn-sm', text: label + ' ↗', onclick: function () {
       var tab = window.open('about:blank', '_blank');
-      var profileUrl = 'https://www.wikitree.com/wiki/' + encodeURIComponent(wtid);
+      var profileUrl = GF.WT.www + '/wiki/' + encodeURIComponent(wtid);
       wtApi({ action: 'getProfile', key: wtid, fields: 'Id,Name' }).then(function (res) {
         var pr = res && res[0] && res[0].profile;
-        var url = pr && pr.Id && who ? 'https://www.wikitree.com/index.php?title=Special:EditFamily&u=' + encodeURIComponent(pr.Id) + '&who=' + who : profileUrl;
+        var url = pr && pr.Id && who ? GF.WT.www + '/index.php?title=Special:EditFamily&u=' + encodeURIComponent(pr.Id) + '&who=' + who : profileUrl;
         if (tab) tab.location.href = url; else window.open(url, '_blank');
       }).catch(function () { if (tab) tab.location.href = profileUrl; else window.open(profileUrl, '_blank'); });
     } });
@@ -490,7 +490,7 @@
       if (!list.length) { out.appendChild(el('div', { class: 'muted', text: 'WikiTree found nobody by that name and those dates.' })); return; }
       list.forEach(function (pr) {
         if (!pr.Name) { out.appendChild(el('div', { class: 'muted', text: 'A private profile that the WikiTree API doesn\'t show.' })); return; }
-        out.appendChild(el('div', { class: 'wtres' }, [link('https://www.wikitree.com/wiki/' + encodeURIComponent(pr.Name), pr.Name), ' ' + wtLine(pr) + ' ',
+        out.appendChild(el('div', { class: 'wtres' }, [link(GF.WT.www + '/wiki/' + encodeURIComponent(pr.Name), pr.Name), ' ' + wtLine(pr) + ' ',
           useId ? el('button', { type: 'button', class: 'btn btn-secondary btn-sm', text: 'Use this ID', onclick: function () { useId(pr.Name); } }) : null]));
       });
       if (total > list.length) out.appendChild(el('div', { class: 'muted', text: 'Showing ' + list.length + ' of ' + total + '. Open WikiTree\'s own search to see the rest.' }));
@@ -785,7 +785,7 @@
     }
     var st = wStatus(r), by = wc(r, 'Claimed by'), nw = wc(r, 'New WikiTree ID');
     d.appendChild(el('h2', { text: wc(r, 'Name') }));
-    d.appendChild(el('div', null, [el('span', { class: 'chip ' + WCHIP[st], text: st === 'Created' ? '✓ Done' : st }), by ? ' ' + (st === 'Open' ? '' : 'by ' + by) : null, nw ? ' as ' : null, nw ? link('https://www.wikitree.com/wiki/' + encodeURIComponent(nw), nw) : null]));
+    d.appendChild(el('div', null, [el('span', { class: 'chip ' + WCHIP[st], text: st === 'Created' ? '✓ Done' : st }), by ? ' ' + (st === 'Open' ? '' : 'by ' + by) : null, nw ? ' as ' : null, nw ? link(GF.WT.www + '/wiki/' + encodeURIComponent(nw), nw) : null]));
     if (wc(r, 'May be living') === 'yes') d.appendChild(el('div', { class: 'warn', text: 'No death is recorded and the birth is less than ' + GF.LIVING_YEARS + ' years ago, so this person may be living. Check WikiTree\'s privacy rules before adding them.' }));
 
     var box = el('div', { class: 'donebox' }), me = wWho;
@@ -812,8 +812,8 @@
 
     var from = wc(r, 'From profile'), addAs = wc(r, 'Add as');
     var fb = el('div', null, [el('div', { class: 'ct small', text: 'Add from' })]);
-    if (from && addAs && addAs !== 'check this profile') fb.appendChild(el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' }, [link('https://www.wikitree.com/wiki/' + encodeURIComponent(from), from), addPersonButton(from, addAs.replace(/ of$/, ''), sdObj && sdObj.gender)]));
-    else if (from) fb.appendChild(el('div', null, ['Check this profile first: ', link('https://www.wikitree.com/wiki/' + encodeURIComponent(from), from)]));
+    if (from && addAs && addAs !== 'check this profile') fb.appendChild(el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' }, [link(GF.WT.www + '/wiki/' + encodeURIComponent(from), from), addPersonButton(from, addAs.replace(/ of$/, ''), sdObj && sdObj.gender)]));
+    else if (from) fb.appendChild(el('div', null, ['Check this profile first: ', link(GF.WT.www + '/wiki/' + encodeURIComponent(from), from)]));
     else fb.appendChild(el('div', { class: 'muted', text: addAs === 'needs a relative first' ? 'None of their close relatives are on WikiTree yet. Add a parent, spouse or child first.' : 'No profile was named.' }));
     d.appendChild(fb);
     if (sd) d.appendChild(el('div', { class: 'soft2', text: 'With this person open, click WikiTree Sourcer and choose Save Person Data. Then, on the Add page on WikiTree, choose Set Fields from Person Data.' }));
@@ -860,6 +860,7 @@
   $('sendBtn').addEventListener('click', send);
   try { $('who').value = localStorage.getItem('gedcomDeskWho') || ''; } catch (e) {}
   $('Version').textContent = 'GEDCOM Desk v' + (CFG.VERSION || '') + (CFG.RELEASED ? ' (' + CFG.RELEASED + ')' : '');
+  $('siteNote').hidden = !GF.WT.dev;
   $('modeCompare').addEventListener('click', function () { showMode('compare'); });
   $('modeShared').addEventListener('click', function () { showMode('shared'); });
   $('cmpGed').addEventListener('change', function (e) { readFile(e.target, 'ged'); });

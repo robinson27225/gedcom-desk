@@ -64,7 +64,7 @@ RV.birthTooLate = function (text) { var d = WBE.parseMatchDate(text); return !!d
    fields, as used by WikiTree Sourcer and the WikiTree Browser Extension. */
 RV.ownSearch = function (first, last, by, dy) {
   var add = function (k, v) { return v ? '&' + k + '=' + encodeURIComponent(v) : ''; };
-  return 'https://www.wikitree.com/index.php?title=Special:SearchPerson&wpFirst=' + encodeURIComponent(String(first || '').split(' ')[0]) +
+  return GF.WT.www + '/index.php?title=Special:SearchPerson&wpFirst=' + encodeURIComponent(String(first || '').split(' ')[0]) +
     '&wpLast=' + encodeURIComponent(last || '') + add('wpBirthDate', by) + add('wpDeathDate', dy);
 };
 RV.searchParams = function (who, over) {
@@ -287,13 +287,15 @@ RV.idAgrees = function (p, pr) {
    death dates the member added, by GEDCOM ID. No names, except in sources the member typed. */
 RV.PROGRESS = 'gedcom-desk-progress';
 RV.progressFile = function (name, recs, deaths, version, today) {
-  return JSON.stringify({ file: RV.PROGRESS, format: 1, version: version, gedcom: name, saved: today, people: recs, deaths: deaths }, null, 1);
+  return JSON.stringify({ file: RV.PROGRESS, format: 1, version: version, site: GF.WT.dev ? 'dev' : 'www', gedcom: name, saved: today, people: recs, deaths: deaths }, null, 1);
 };
 /* Read one back. Anything that isn't in the expected form is left out, because the file can come from anyone. */
 RV.readProgress = function (text) {
   var d; try { d = JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch (e) { d = null; }
   if (!d || d.file !== RV.PROGRESS || !d.people || typeof d.people !== 'object') throw new Error('That isn\'t a GEDCOM Desk progress file.');
   if (d.format !== 1) throw new Error('That progress file was made by a newer version of GEDCOM Desk.');
+  // The two sites can have different people behind the same WikiTree ID. Files from before 2.6.0 are from the real one.
+  if ((d.site === 'dev') !== GF.WT.dev) throw new Error('That progress file was made with ' + (GF.WT.dev ? 'the real WikiTree, and this copy uses the development site.' : 'WikiTree\'s development site, so its matches can\'t be used here.'));
   var str = function (v, max) { return typeof v === 'string' ? v.slice(0, max) : ''; };
   var id = function (v) { return typeof v === 'string' && GF.WTID.test(v) ? v : ''; };
   var ids = function (v) { return (Array.isArray(v) ? v : []).map(id).filter(function (x, i, a) { return x && a.indexOf(x) === i; }); };
@@ -369,16 +371,17 @@ RV.isPre1700 = function (p) {
   return !!(p.srcCheck && p.srcCheck.pre1700) || p.pre1500 || (GF.year(p.birthIso) === GF.PRE1700 && /^before /.test(p.birthText));
 };
 
-/* The signed-in member, from a getProfile answer for their own profile.
-   ASSUMED: the API doesn't return a member level or certifications today. The names in RV.MEMBER_FIELDS are
-   placeholders until WikiTree says what they will be. Anything missing stays null, which means "not known".
-   level: 'guest', 'family', 'genealogist', or null. pre1700 and pre1500: true, false, or null. */
-RV.MEMBER_FIELDS = { level: 'MemberLevel', pre1700: 'Pre1700Certified', pre1500: 'Pre1500Certified' };
-RV.readMember = function (pr) {
-  pr = pr || {};
-  var F = RV.MEMBER_FIELDS, lv = String(pr[F.level] || '');
-  var yes = function (v) { return v === undefined || v === null || v === '' ? null : v === true || String(v) === '1'; };
-  return { level: /guest/i.test(lv) ? 'guest' : /family/i.test(lv) ? 'family' : /genealogist/i.test(lv) ? 'genealogist' : null, pre1700: yes(pr[F.pre1700]), pre1500: yes(pr[F.pre1500]) };
+/* The signed-in member, from the API's getUserInfo, which answers only for whoever is signed in. The names
+   are from the example answer in WikiTree's ticket WT-2860 (Brian Casey, December 2026):
+   [{ "user_id": 978, "user_name": "Casey-1", "is_email_confirmed": 1, "is_guest": 0, "is_family_member": 1,
+      "signed_honor_code": 1, "is_pre1500_certified": 0, "is_pre1700_certified": 1 }]
+   level: 'guest', 'family', or null. honor, pre1700, and pre1500: true, false, or null. Null means "not known",
+   for anything missing or not 1 or 0, and for all of it when the answer is about a different account. */
+RV.readMember = function (res, user) {
+  var u = (Array.isArray(res) ? res[0] : res) || {}, mine = !!user && String(u.user_id) === String(user.id);
+  var flag = function (k) { var v = mine ? String(u[k]) : ''; return v === '1' ? true : v === '0' ? false : null; };
+  var guest = flag('is_guest');
+  return { level: guest ? 'guest' : guest === false && flag('is_family_member') ? 'family' : null, honor: flag('signed_honor_code'), pre1700: flag('is_pre1700_certified'), pre1500: flag('is_pre1500_certified') };
 };
 /* Why this member can't add this person, or '' when they can. When something isn't known, the answer is no. */
 RV.cantAdd = function (p, member, allowPre1700) {
@@ -386,10 +389,10 @@ RV.cantAdd = function (p, member, allowPre1700) {
   var old = RV.isPre1700(p);
   if (old && !allowPre1700) return 'Pre-1700 people can\'t be added from GEDCOM Desk.';
   if (!member) return 'Sign in with WikiTree at the top of the page to add people.';
-  if (!member.level) return 'WikiTree doesn\'t tell GEDCOM Desk your member level yet, so adding is off.';
+  if (!member.level) return 'WikiTree didn\'t tell GEDCOM Desk your member level, so adding is off.';
   if (member.level === 'guest') return 'Guest Members can review matches here, but can\'t add people.';
   var need = p.pre1500 ? ['pre1500', 'Pre-1500 Certification'] : old ? ['pre1700', 'Pre-1700 Certification'] : null;
-  if (need && member[need[0]] === null) return 'This person needs ' + need[1] + ', and WikiTree doesn\'t tell GEDCOM Desk whether you have it yet.';
+  if (need && member[need[0]] === null) return 'This person needs ' + need[1] + ', and WikiTree didn\'t tell GEDCOM Desk whether you have it.';
   if (need && !member[need[0]]) return 'Only members with ' + need[1] + ' can add this person.';
   return '';
 };
@@ -579,7 +582,7 @@ RV.URL_FIELDS = ['mFirstName', 'mMiddleName', 'mLastNameAtBirth', 'mLastNameCurr
 RV.MAX_URL = 4000;
 // plain: leave out everything the extension reads, to test what WikiTree does with the posted person alone
 RV.addUrl = function (draft, relId, who, plain) {
-  var url = relId ? 'https://www.wikitree.com/index.php?title=Special:EditFamily&u=' + encodeURIComponent(relId) + '&appId=GEDCOMDesk' + (plain ? '' : '&WBEaction=Add') : 'https://www.wikitree.com/wiki/Special:EditFamily?appId=GEDCOMDesk';
+  var url = relId ? GF.WT.www + '/index.php?title=Special:EditFamily&u=' + encodeURIComponent(relId) + '&appId=GEDCOMDesk' + (plain ? '' : '&WBEaction=Add') : GF.WT.www + '/wiki/Special:EditFamily?appId=GEDCOMDesk';
   if (!plain) draft.forEach(function (f) {
     var add = '&' + f[0] + '=' + encodeURIComponent(f[2]);
     // A very long text is left for copying, so the address stays short enough for WikiTree to accept

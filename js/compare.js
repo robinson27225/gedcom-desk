@@ -16,13 +16,14 @@
   var UI = window.GDUI, GDM = window.GDM, el = UI.el, link = UI.link, CFG = window.DESK_CONFIG || {};
   var $ = function (id) { return document.getElementById(id); };
   var BATCH = CFG.SEARCH_BATCH || 10, FAMILY_BATCH = 10, GAP = 400;
-  var KEY = 'gedcomDeskReview';
+  // The development site's matches are kept apart, because its WikiTree IDs may not be the real ones
+  var KEY = 'gedcomDeskReview' + (GF.WT.dev ? 'Dev' : '');
   var C = { ged: null, name: '', all: [], list: [], byKey: {}, fam: {}, recs: {}, filter: 'all', query: '', sel: '', sorts: [], colf: {}, busy: false, stop: false, reqs: 0, open: {}, sent: {}, msg: '', err: '', dropped: 0 };
   // WikiTree profiles loaded on this page, by WikiTree ID. Never saved.
   var P = {}, FAM = {}, HAS_BIO = {}, GONE = {}, LOADING = {}, PRIV = {}, lastUser = null;
   var LABEL = { unsearched: 'Not searched', review: 'To review', matched: 'Matched', none: 'No match' };
   var RANK = { review: 0, unsearched: 1, matched: 2, none: 3 };
-  function wtUrl(id) { return 'https://www.wikitree.com/wiki/' + encodeURIComponent(id); }
+  function wtUrl(id) { return GF.WT.www + '/wiki/' + encodeURIComponent(id); }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many || one + 's'); }
 
   /* ---------- Saved decisions (WikiTree IDs and the sources a member typed, in this browser) ---------- */
@@ -288,7 +289,7 @@
   function focusCard() { var h = $('cmpDetail').querySelector('h2'); if (h) h.focus({ preventScroll: true }); }
 
   /* ---------- The signed-in member ---------- */
-  var LEVEL = { guest: 'Guest Member', family: 'Family Member', genealogist: 'Wiki Genealogist' };
+  var LEVEL = { guest: 'Guest Member', family: 'Family Member' };
   function drawMember() {
     var box = $('cmpMember'), m = GDM.member(), t = GDM.test; box.textContent = '';
     var line = el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' });
@@ -304,7 +305,7 @@
       sel.value = t; line.appendChild(el('label', { for: 'cmpTry', class: 'ms-auto', text: 'Testing: try as' })); line.appendChild(sel);
     }
     box.appendChild(line);
-    var bits = m && [m.level ? LEVEL[m.level] : 'member level not known', m.pre1700 === null ? 'Pre-1700 Certification not known' : m.pre1700 ? 'Pre-1700 certified' : 'not Pre-1700 certified', m.pre1500 === null ? 'Pre-1500 Certification not known' : m.pre1500 ? 'Pre-1500 certified' : 'not Pre-1500 certified'];
+    var bits = m && [m.level ? LEVEL[m.level] : 'member level not known', m.honor === null ? 'Honor Code not known' : m.honor ? 'Honor Code signed' : 'Honor Code not signed', m.pre1700 === null ? 'Pre-1700 Certification not known' : m.pre1700 ? 'Pre-1700 certified' : 'not Pre-1700 certified', m.pre1500 === null ? 'Pre-1500 Certification not known' : m.pre1500 ? 'Pre-1500 certified' : 'not Pre-1500 certified'];
     if (bits) box.appendChild(el('div', { class: 'sub', text: (t ? 'Test setting, not your real WikiTree account: ' : '') + bits.join(', ') + '.' }));
     if (!GDM.user && C.ged) box.appendChild(el('div', { class: 'sub', text: 'Signing in reloads this page, so you\'ll choose the GEDCOM file again. Your decisions are kept.' }));
     if (GDM.err) box.appendChild(el('div', { class: 'warn mt-1', role: 'alert', text: GDM.err }));

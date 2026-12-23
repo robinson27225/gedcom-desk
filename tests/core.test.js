@@ -112,3 +112,10 @@ test("zipped GEDCOM 7 files", async () => {
   await assert.rejects(GF.unzipGED(zip([["gedcom.ged", "x", 0, 1]])), /password/);
   await assert.rejects(GF.unzipGED(new ArrayBuffer(40)), /damaged/);
 });
+
+test("only the test folder uses the development site", () => {
+  const cfg = { TEST_FOLDER: "gedcom-desk-2", TEST_SITE: "https://dev-www.wikitree.com" }, at = (p, c = cfg) => GF.site(c, p);
+  assert.deepEqual(at("/apps/robinson27225/gedcom-desk-2/"), { dev: true, www: "https://dev-www.wikitree.com", api: "https://dev-www.wikitree.com/api.php" });
+  for (const p of ["/apps/robinson27225/gedcom-desk/", "/apps/robinson27225/gedcom-desk-20/", "/", ""]) assert.deepEqual(at(p), { dev: false, www: "https://www.wikitree.com", api: "https://api.wikitree.com/api.php" });
+  assert.equal(at("/apps/robinson27225/gedcom-desk-2/", { ...cfg, TEST_SITE: "" }).dev, false);
+});

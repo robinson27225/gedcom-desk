@@ -2,6 +2,14 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 2.6.0 (not yet released)
+- After signing in, the app reads your member level, Honor Code, and Pre-1700 and Pre-1500 certifications from the WikiTree API's new getUserInfo (WT-2860). Adding people now works for real accounts, not only with the "Try as" test menu. These details are never stored.
+- If WikiTree doesn't send your member level, you stay signed in and can search and review. Adding stays off, and the page says why.
+- The Honor Code is shown but doesn't change what you can do yet.
+- **The test copy uses WikiTree's development site.** In the gedcom-desk-2 folder, searches, sign-in, profile links, and the add-person form go to dev-www.wikitree.com, and a yellow note says so. Every other folder uses the real WikiTree. The setting is TEST_SITE in js/config.js.
+- Matches, sign-ins, and done marks from the development site are kept apart from the real ones. Progress files say which site they came from and only load in a copy that uses the same one.
+- The number of requests hasn't changed: getUserInfo takes the place of reading your own profile.
+
 ## 2.5.2 (not yet released)
 - When the GEDCOM has no birth place and a source you added gives the baptism place, such as "baptized March 28, 1612, Beelsby, Lincolnshire", the draft uses that as the birth place, labeled as the baptism place. The card has a box to check, change, or clear it, or to type one.
 - When the baptism in that source has the same date as the GEDCOM's birth date, the draft says "was baptized" instead of "was born", and marks the birth date as "before this date".

@@ -10,6 +10,8 @@ A team can share the work: one person sends a work list to a shared Google Sheet
 
 It runs at https://apps.wikitree.com/apps/robinson27225/gedcom-desk/
 
+The test copy, in the `gedcom-desk-2` folder, uses WikiTree's development site, dev-www.wikitree.com. TEST_SITE in `js/config.js` sets this.
+
 ## Files
 - `index.html`, `css/`, `js/`: the app. Upload these to the Apps server, keeping their folders.
 - `js/core.js` reads the files, `js/app.js` runs Shared work, `js/compare.js` and `js/review.js` run Compare with WikiTree, `js/member.js` signs a member in, and `js/wbe-match.js` has the likely and unlikely match rules.

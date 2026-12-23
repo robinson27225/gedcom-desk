@@ -1,5 +1,12 @@
 /* GEDCOM Desk: file parsing and matching */
 var GF = {};
+/* Which WikiTree this copy uses. The test folder in js/config.js uses the development site, whose API is at
+   /api.php (WT-2860). Every other folder uses the real one. Help pages always open on the real one. */
+GF.site = function (cfg, path) {
+  var dev = !!(cfg.TEST_SITE && cfg.TEST_FOLDER) && String(path).split('/').indexOf(cfg.TEST_FOLDER) >= 0;
+  return dev ? { dev: true, www: cfg.TEST_SITE, api: cfg.TEST_SITE + '/api.php' } : { dev: false, www: 'https://www.wikitree.com', api: 'https://api.wikitree.com/api.php' };
+};
+GF.WT = typeof window === 'undefined' ? GF.site({}, '') : GF.site(window.DESK_CONFIG || {}, window.location.pathname);
 GF.parseCSV = function (text) {
   var rows = [], row = [], f = '', q = false, i, c;
   text = text.replace(/^﻿/, '');
@@ -486,7 +493,7 @@ GF.build = function (ged, cc7) {
     var p = ged.people[id], r = m[id], rels = GF.relatives(ged, id);
     var anchors = rels.filter(function (x) { return m[x.id] && m[x.id].status === 'match'; }).map(function (x) {
       var q = ged.people[x.id];
-      return { role: x.role, wtid: m[x.id].wtid, name: GF.mayBeLiving(ged, x.id, nowY) ? 'Living ' + q.surname : GF.fullName(q), addAs: ADD[x.role], url: 'https://www.wikitree.com/wiki/' + encodeURIComponent(m[x.id].wtid) };
+      return { role: x.role, wtid: m[x.id].wtid, name: GF.mayBeLiving(ged, x.id, nowY) ? 'Living ' + q.surname : GF.fullName(q), addAs: ADD[x.role], url: GF.WT.www + '/wiki/' + encodeURIComponent(m[x.id].wtid) };
     });
     var order = { father: 0, mother: 1, spouse: 2, child: 3, sibling: 4 };
     anchors.sort(function (a, b) { return order[a.role] - order[b.role]; });
@@ -510,7 +517,7 @@ GF.build = function (ged, cc7) {
     var copy = fields.filter(function (f) { return f.value; }).map(function (f) { return f.label + ': ' + f.value; }).join('\n');
     list.push({
       key: id, name: GF.fullName(p), sur: GF.norm(p.surname), giv: GF.norm(p.given), birthIso: bd.date, deathIso: dd.date, sex: p.sex, birthText: bd.text || p.birth.odd || '', birthPlace: p.birth.place, bapPlace: !!p.birth.bap, deathText: dd.text || p.death.odd || '', deathPlace: p.death.place,
-      by: by || 9999, status: r.status, why: r.why || '', byGedcom: !!r.byGedcom, wtids: p.wtids, wtid: r.wtid, wtUrl: r.wtid ? 'https://www.wikitree.com/wiki/' + encodeURIComponent(r.wtid) : '',
+      by: by || 9999, status: r.status, why: r.why || '', byGedcom: !!r.byGedcom, wtids: p.wtids, wtid: r.wtid, wtUrl: r.wtid ? GF.WT.www + '/wiki/' + encodeURIComponent(r.wtid) : '',
       anchors: anchors, firstAnchor: anchors[0] || null, living: living, fsid: p.fsid,
       fsUrl: p.fsid ? 'https://www.familysearch.org/tree/person/details/' + p.fsid : '',
       fields: fields, bio: bio, copy: copy, sourceCount: p.sources.length, sourcer: GF.sourcerData(ged, id),
