@@ -2,6 +2,17 @@
 
 The current version is in the page footer. To release: change VERSION and RELEASED in js/config.js and add an entry here.
 
+## 2.6.1 (not yet released)
+- **Private profiles stay out of work lists.** A CC7 file made while signed in can include private profiles. Until now, a work list could carry their WikiTree IDs, and their names in the Notes column.
+  - Notes no longer have names or IDs from the CC7 file.
+  - Before a list is sent, GEDCOM Desk asks the WikiTree API, without a sign-in, which profiles are public. That is one request for up to 100 profiles, with a click for each further 100. If the check fails, nothing is sent.
+  - A possible match with a profile that isn't public is left out of the list. For someone who needs a profile, "From profile" uses the closest relative who is public. The page says how many were left out.
+  - If the CC7 file is for someone else's profile that isn't public, that ID is left out of the tab name and the Index tab.
+  - A new WikiTree ID typed in a work list is checked before it is saved (one request).
+- Lists made before this version are not changed.
+- The sheet's script hasn't changed, so it doesn't need updating.
+- When the test copy can't reach WikiTree's development site, the message now says so.
+
 ## 2.6.0 (not yet released)
 - After signing in, the app reads your member level, Honor Code, and Pre-1700 and Pre-1500 certifications from the WikiTree API's new getUserInfo (WT-2860). Adding people now works for real accounts, not only with the "Try as" test menu. These details are never stored.
 - If WikiTree doesn't send your member level, you stay signed in and can search and review. Adding stays off, and the page says why.

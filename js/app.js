@@ -432,10 +432,10 @@
      apps.wikitree.com, so this works on the Apps server but not from a copy on your computer. */
   var WT_API = GF.WT.api, WT_APP = 'GEDCOMDesk';
   var WT_FIELDS = 'Name,FirstName,MiddleName,LastNameAtBirth,LastNameCurrent,BirthDate,DeathDate,BirthLocation,DeathLocation,BirthDateDecade,DeathDateDecade,IsLiving';
-  function wtApi(params) {
+  function wtApi(params, address) {
     params.appId = WT_APP;
     var q = Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
-    return fetch(WT_API + '?' + q).then(function (r) { if (!r.ok) throw new Error('WikiTree answered ' + r.status); return r.json(); });
+    return fetch((address || WT_API) + '?' + q).then(function (r) { if (!r.ok) throw new Error('WikiTree answered ' + r.status); return r.json(); });
   }
   function wtYear(d) { var m = String(d || '').match(/^(\d{4})/); return m && m[1] !== '0000' ? m[1] : ''; }
   function wtLine(pr) {
@@ -495,7 +495,7 @@
       });
       if (total > list.length) out.appendChild(el('div', { class: 'muted', text: 'Showing ' + list.length + ' of ' + total + '. Open WikiTree\'s own search to see the rest.' }));
     }
-    function fail(err) { out.textContent = ''; out.appendChild(el('div', { class: 'warn', text: 'WikiTree couldn\'t be checked (' + err.message + '). This works on the Apps server only.' })); }
+    function fail(err) { out.textContent = ''; out.appendChild(el('div', { class: 'warn', text: 'WikiTree couldn\'t be checked (' + err.message + '). ' + (GF.WT.dev ? 'This test copy uses WikiTree\'s development site, which may not accept requests from this page yet.' : 'This works on the Apps server only.') })); }
     var sb = el('button', { type: 'button', class: 'btn btn-secondary btn-sm', text: 'Search WikiTree for ' + (who.given.split(' ')[0] + ' ' + who.surname).trim(), onclick: function () {
       out.textContent = 'Searching WikiTree…';
       // Name, gender, and full dates go to WikiTree's search. Its results are then checked here:
@@ -564,16 +564,42 @@
 
   /* ---------- GEDCOM Desk sheet ---------- */
   var DESK_HEADERS = ['Work status', 'Claimed by', 'New WikiTree ID', 'Notes', 'Match', 'Name', 'Born', 'Birth place', 'Died', 'Death place', 'Add as', 'From profile', 'FamilySearch ID', 'May be living', 'Sources in GEDCOM', 'Fields to paste', 'Biography to paste', 'GEDCOM ID', 'Degrees', 'Sourcer data'];
-  function deskRows() {
+  function deskPeople() {
     var inc = $('incPossible').checked;
-    var people = S.list.filter(function (p) { return inDeg(p) && (p.status === 'missing' || (inc && p.status === 'possible')); });
-    return people.map(function (p) {
-      var a = p.firstAnchor;
-      var from = p.status === 'missing' ? (a ? a.wtid : '') : p.wtid;
-      var addAs = p.status === 'missing' ? (a ? a.addAs + ' of' : 'needs a relative first') : 'check this profile';
-      var dn = doneOf(p);
-      return [dn ? 'Created' : 'Open', '', dn ? dn.wtid : '', [p.why || '', p.bapPlace ? 'The birth place is the baptism place.' : '', p.pre1500 ? PRE1500_TEXT + ' See Help:Pre-1500_Profiles.' : '', p.srcCheck && p.srcCheck.needsSource ? pre1700Text(p.srcCheck.treeOnly) + ' See Help:Reliable_Sources.' : ''].filter(Boolean).join(' '), LABEL[p.status], p.name, p.birthText, p.birthPlace || '', p.deathText, p.deathPlace || '', addAs, from, p.fsid, p.living ? 'yes' : '', p.sourceCount, p.copy, p.bio, p.key, p.deg == null ? '' : p.deg, JSON.stringify(p.sourcer)];
+    return S.list.filter(function (p) { return inDeg(p) && (p.status === 'missing' || (inc && p.status === 'possible')); });
+  }
+  /* Which WikiTree IDs are public, as the API answers without a sign-in. Kept only while the page is open. The sheet
+     is about the real WikiTree, so the real API is asked, also from a test copy. One request for up to 100 IDs. */
+  var pub = {}, CHECK_MAX = 100, REAL_API = 'https://api.wikitree.com/api.php';
+  function checkPublic(ids) {
+    return wtApi({ action: 'getPeople', keys: ids.join(','), fields: 'Id,Name,Privacy' }, REAL_API).then(function (res) {
+      var r = GF.readPublic(res, ids); Object.keys(r).forEach(function (k) { pub[k] = r[k]; });
     });
+  }
+  function shareOf(p) { var dn = doneOf(p); return GF.shareable(p, pub, dn ? dn.wtid : ''); }
+  // The CC7's focus person, unless that is the member making the list, who gives their own ID anyway
+  function focusToCheck(who) { var f = focusId(); return f && f.toLowerCase() !== who.toLowerCase() ? f : ''; }
+  function idsToCheck(who) {
+    var seen = {}, out = [], f = focusToCheck(who);
+    function add(id) { var k = id.toLowerCase(); if (!seen[k]) { seen[k] = 1; out.push(id); } }
+    if (f && pub[f.toLowerCase()] === undefined) add(f);
+    deskPeople().forEach(function (p) { shareOf(p).check.forEach(add); });
+    return out;
+  }
+  function deskRows() {
+    var out = { rows: [], missing: 0, possible: 0, leftOut: 0, noRelative: 0 };
+    deskPeople().forEach(function (p) {
+      var ok = shareOf(p), a = ok.anchor, dn = doneOf(p);
+      if (ok.leaveOut) { out.leftOut++; return; }
+      out[p.status]++;
+      var hidden = p.status === 'missing' && !a && p.anchors.length;
+      if (hidden) out.noRelative++;
+      var from = p.status === 'missing' ? (a ? a.wtid : '') : ok.wtid;
+      var addAs = p.status === 'missing' ? (a ? a.addAs + ' of' : 'needs a relative first') : 'check this profile';
+      var others = ok.others.length ? 'The GEDCOM gives the WikiTree ID ' + ok.others.join(' and ') + '. Check it too.' : '';
+      out.rows.push([dn ? 'Created' : 'Open', '', ok.doneId, [p.note, others, p.bapPlace ? 'The birth place is the baptism place.' : '', p.pre1500 ? PRE1500_TEXT + ' See Help:Pre-1500_Profiles.' : '', p.srcCheck && p.srcCheck.needsSource ? pre1700Text(p.srcCheck.treeOnly) + ' See Help:Reliable_Sources.' : ''].filter(Boolean).join(' '), LABEL[p.status], p.name, p.birthText, p.birthPlace || '', p.deathText, p.deathPlace || '', addAs, from, p.fsid, p.living ? 'yes' : '', p.sourceCount, p.copy, p.bio, p.key, p.deg == null ? '' : p.deg, JSON.stringify(p.sourcer)]);
+    });
+    return out;
   }
   // Google drops the #gid part when it sends someone through an account chooser,
   // so the tab is also named in the query, which survives the redirect.
@@ -587,18 +613,43 @@
     var who = $('who').value.trim();
     if (!who) { deskStatus('Add your WikiTree ID first, so the team knows who made this list.'); $('who').focus(); return; }
     try { localStorage.setItem('gedcomDeskWho', who); } catch (e) {}
-    var rows = deskRows();
-    if (!rows.length) { deskStatus('Nobody needs a profile in this list, so there is nothing to send.'); return; }
-    var counts = { missing: 0, possible: 0 };
-    S.list.forEach(function (p) { if (inDeg(p) && counts[p.status] != null) counts[p.status]++; });
-    var payload = { action: 'create', tab: $('tabname').value.trim() || (focusId() + ' ' + today()), focus: focusId(), createdBy: who, csv: S.csvName, gedcom: S.gedName, missing: counts.missing, possible: $('incPossible').checked ? counts.possible : 0, headers: DESK_HEADERS, rows: rows };
-    var btn = $('sendBtn'); btn.disabled = true; deskStatus('Adding the work list to the sheet…');
+    if (!deskPeople().length) { deskStatus('Nobody needs a profile in this list, so there is nothing to send.'); return; }
+    checkThenSend(who, 0);
+  }
+  /* Up to 100 profiles are checked for each click (Project:WikiTree Apps). Nothing is sent until every ID is checked. */
+  function checkThenSend(who, loaded) {
+    var ids = idsToCheck(who), btn = $('sendBtn');
+    if (!ids.length) { sendRows(who); return; }
+    if (loaded >= CHECK_MAX) {
+      btn.disabled = false;
+      deskStatus([ids.length + ' more WikiTree ' + (ids.length === 1 ? 'ID' : 'IDs') + ' to check before the list can be sent. Nothing has been sent yet. ',
+        el('button', { type: 'button', class: 'btn btn-secondary btn-sm', text: 'Check the next ' + Math.min(ids.length, CHECK_MAX), onclick: send })]);
+      return;
+    }
+    var batch = ids.slice(0, CHECK_MAX - loaded);
+    btn.disabled = true; deskStatus('Checking that ' + ids.length + ' WikiTree ' + (ids.length === 1 ? 'profile is' : 'profiles are') + ' public…');
+    checkPublic(batch).then(function () { checkThenSend(who, loaded + batch.length); }).catch(function (err) {
+      btn.disabled = false; deskStatus('GEDCOM Desk couldn\'t check which profiles are public (' + err.message + '), so nothing was sent. This works on the Apps server only. Try again in a minute.');
+    });
+  }
+  function sendRows(who) {
+    var made = deskRows(), btn = $('sendBtn'), left = [];
+    if (made.leftOut) left.push(made.leftOut + (made.leftOut === 1 ? ' possible match was' : ' possible matches were') + ' left out because the WikiTree profile isn\'t public or wasn\'t found.');
+    if (made.noRelative) left.push(made.noRelative + (made.noRelative === 1 ? ' person has' : ' people have') + ' no "From profile", because their relatives\' profiles aren\'t public or weren\'t found.');
+    left = left.length ? ' ' + left.join(' ') : '';
+    if (!made.rows.length) { btn.disabled = false; deskStatus('There is nothing to send.' + left); return; }
+    var focus = focusId(), f = focusToCheck(who), hide = f && !pub[f.toLowerCase()];
+    var tab = $('tabname').value.trim() || (focus + ' ' + today()), csv = S.csvName;
+    // File names and tab names usually start with the focus person's ID
+    if (hide) { tab = tab.split(focus).join('Work list'); csv = 'CC7 file'; focus = ''; left += ' The CC7 is for a profile that isn\'t public, so its WikiTree ID was left out too.'; }
+    var payload = { action: 'create', tab: tab, focus: focus, createdBy: who, csv: csv, gedcom: S.gedName, missing: made.missing, possible: made.possible, headers: DESK_HEADERS, rows: made.rows };
+    btn.disabled = true; deskStatus('Adding the work list to the sheet…');
     fetch(CFG.DESK_URL, { method: 'POST', body: JSON.stringify(payload) })
       .then(function (r) { return r.json(); })
       .then(function (res) {
         btn.disabled = false;
         if (!res || !res.ok) { deskStatus('The sheet said no: ' + ((res && res.error) || 'unknown problem') + '.'); return; }
-        deskStatus(['Added ' + res.rows + ' people to the work list "' + res.tab + '". ', el('a', { href: '#list=' + encodeURIComponent(res.tab), text: 'Open the work list', onclick: function (ev) { ev.preventDefault(); openWorkList(res.tab); } }), ' or ', link(tabUrl(res.url), 'see it in the sheet'), '.']);
+        deskStatus(['Added ' + res.rows + ' people to the work list "' + res.tab + '". ', el('a', { href: '#list=' + encodeURIComponent(res.tab), text: 'Open the work list', onclick: function (ev) { ev.preventDefault(); openWorkList(res.tab); } }), ' or ', link(tabUrl(res.url), 'see it in the sheet'), '.' + left]);
         loadLists();
       })
       .catch(function (err) { btn.disabled = false; deskStatus('The sheet couldn\'t be reached (' + err.message + '). Check your connection and try again.'); });
@@ -799,7 +850,16 @@
       box.appendChild(el('button', { type: 'button', class: 'btn btn-secondary btn-sm', text: 'Mark as done', onclick: function () {
         var raw = inp.value.trim(), w = cleanWtid(raw);
         if (raw && !w) { wMsg('That doesn\'t look like a WikiTree ID. Use the form Surname-123, or leave it blank.', true); return; }
-        wSave(r, 'Created', by || me(), w);
+        if (!w || w === nw || pub[w.toLowerCase()]) { wSave(r, 'Created', by || me(), w); return; }
+        if (W.busy) return;
+        // Everyone with the list can see this ID, so it is checked first (one request)
+        W.busy = true; wMsg('Checking that ' + w + ' is public…');
+        checkPublic([w]).then(function () {
+          W.busy = false;
+          if (pub[w.toLowerCase()]) { wSave(r, 'Created', by || me(), w); return; }
+          delete pub[w.toLowerCase()]; // a new profile can take a moment to reach the API
+          wMsg(w + ' isn\'t a public profile, or WikiTree\'s API doesn\'t have it yet. Nothing was saved. If you just made it, try again in a minute. If it\'s private, leave the ID blank and click Mark as done.', true);
+        }).catch(function (err) { W.busy = false; wMsg('The WikiTree ID couldn\'t be checked (' + err.message + '). Nothing was saved. Try again in a minute, or leave the ID blank.', true); });
       } }));
       box.appendChild(el('button', { type: 'button', class: 'btn btn-secondary btn-sm', text: 'Skip', onclick: function () { wSave(r, 'Skip', by || me(), nw); } }));
     }
@@ -814,7 +874,7 @@
     var fb = el('div', null, [el('div', { class: 'ct small', text: 'Add from' })]);
     if (from && addAs && addAs !== 'check this profile') fb.appendChild(el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' }, [link(GF.WT.www + '/wiki/' + encodeURIComponent(from), from), addPersonButton(from, addAs.replace(/ of$/, ''), sdObj && sdObj.gender)]));
     else if (from) fb.appendChild(el('div', null, ['Check this profile first: ', link(GF.WT.www + '/wiki/' + encodeURIComponent(from), from)]));
-    else fb.appendChild(el('div', { class: 'muted', text: addAs === 'needs a relative first' ? 'None of their close relatives are on WikiTree yet. Add a parent, spouse or child first.' : 'No profile was named.' }));
+    else fb.appendChild(el('div', { class: 'muted', text: addAs === 'needs a relative first' ? 'No close relative with a public WikiTree profile was found. Add a parent, spouse, or child first.' : 'No profile was named.' }));
     d.appendChild(fb);
     if (sd) d.appendChild(el('div', { class: 'soft2', text: 'With this person open, click WikiTree Sourcer and choose Save Person Data. Then, on the Add page on WikiTree, choose Set Fields from Person Data.' }));
     else d.appendChild(el('div', { class: 'muted', text: 'This list was made before version 1.3.0, so WikiTree Sourcer can\'t read it. Paste the fields below, or make the list again to use Sourcer.' }));

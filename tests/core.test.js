@@ -119,3 +119,44 @@ test("only the test folder uses the development site", () => {
   for (const p of ["/apps/robinson27225/gedcom-desk/", "/apps/robinson27225/gedcom-desk-20/", "/", ""]) assert.deepEqual(at(p), { dev: false, www: "https://www.wikitree.com", api: "https://api.wikitree.com/api.php" });
   assert.equal(at("/apps/robinson27225/gedcom-desk-2/", { ...cfg, TEST_SITE: "" }).dev, false);
 });
+
+/* ---------- What a work list may share ---------- */
+const people = (o) => [{ status: "", resultByKey: Object.fromEntries(Object.entries(o).map(([k, v], i) => [k, v === null ? { Id: 0, status: "not found" } : { Id: i + 1 }])), people: Object.fromEntries(Object.entries(o).map(([k, v], i) => [i + 1, { Id: i + 1, ...v }]).filter(([, x]) => Object.keys(x).length > 1)) }];
+
+test("only profiles the API calls public count as public", () => {
+  const res = people({ "Open-1": { Name: "Open-1", Privacy: 60 }, "Public-1": { Name: "Public-1", Privacy: "50" }, "Bio-1": { Privacy: 30 }, "Hidden-1": {}, "Old-1": { Name: "New-9", Privacy: 60 }, "Odd-1": { Name: "Odd-1" }, "None-1": null });
+  assert.deepEqual(GF.readPublic(res, ["Open-1", "Public-1", "Bio-1", "Hidden-1", "Old-1", "Odd-1", "None-1", "Absent-1"]),
+    { "open-1": true, "public-1": true, "bio-1": false, "hidden-1": false, "old-1": true, "odd-1": false, "none-1": false, "absent-1": false });
+  for (const bad of [null, [], [{}], [{ status: "Limit exceeded" }], [{ status: "Limit exceeded", people: {} }]]) assert.throws(() => GF.readPublic(bad, ["A-1"]));
+});
+
+test("a row waits for its checks, then uses public profiles only", () => {
+  const miss = { status: "missing", anchors: [{ wtid: "Dad-1" }, { wtid: "Mum-1" }] };
+  assert.deepEqual(GF.shareable(miss, {}).check, ["Dad-1"]);
+  assert.deepEqual(GF.shareable(miss, { "dad-1": false }).check, ["Mum-1"]);
+  assert.equal(GF.shareable(miss, { "dad-1": false, "mum-1": true }).anchor.wtid, "Mum-1");
+  assert.equal(GF.shareable(miss, { "dad-1": false, "mum-1": false }).anchor, null);
+  const pos = { status: "possible", wtid: "Test-1", wtids: ["Ged-1"], anchors: [] };
+  assert.deepEqual(GF.shareable(pos, {}).check, ["Test-1", "Ged-1"]);
+  assert.equal(GF.shareable(pos, { "test-1": false }).leaveOut, true);
+  const ok = GF.shareable(pos, { "test-1": true, "ged-1": false, "new-1": false }, "New-1");
+  assert.deepEqual([ok.wtid, ok.others, ok.doneId, ok.check], ["Test-1", [], "", []]);
+});
+
+test("notes for the sheet have no name or ID from WikiTree", () => {
+  const body = (n, d, x = "") => `0 @I1@ INDI\n1 NAME ${n}\n1 SEX F\n1 BIRT\n2 DATE ${d}${x}`;
+  const cc = [row({ "WikiTree ID": "Quill-7", "Given Name(s)": "Annette", "Last name at birth": "Quill", "Current last name": "Quill" })];
+  const fam = "\n0 @I2@ INDI\n1 NAME Bo /Zed/\n1 BIRT\n2 DATE 1820\n1 FAMS @F1@\n0 @F1@ FAM\n1 HUSB @I2@\n1 CHIL @I1@";
+  const dad = row({ "WikiTree ID": "Zed-1", "Given Name(s)": "Bo", "Last name at birth": "Zed", "Current last name": "Zed", "Birth date": "1820-01-01", Degree: "0" });
+  const cases = [
+    one(old(body("Ann /Quill/", "1851")), "@I1@", [row({ "WikiTree ID": "Quill-7", "Given Name(s)": "Ann", "Last name at birth": "Quill", "Current last name": "Quill" })]),
+    one(old(body("Annet /Kwil/", "2 JAN 1850", "\n1 FAMC @F1@") + fam.replace("2 DATE 1820", "2 DATE 1 JAN 1820")), "@I1@", [...cc, dad]),
+    one(old(body("Anette /Quil/", "1853", "\n1 FAMC @F1@") + fam.replace("2 DATE 1820", "2 DATE 1 JAN 1820")), "@I1@", [...cc, dad]),
+    one(old(body("Annette /Quill/", "2 JAN 1850", "\n1 _WTID Else-5")), "@I1@", cc),
+  ];
+  for (const p of cases) {
+    assert.equal(p.status, "possible");
+    assert.ok(p.note);
+    assert.doesNotMatch(p.note, /Quill|Annette|Zed|Else|-\d/);
+  }
+});

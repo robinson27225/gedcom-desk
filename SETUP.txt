@@ -37,7 +37,7 @@ STEP 2. PUT THE PAGE ON THE APPS SERVER
 
   To try version 2.0.0 while everyone keeps using 1.7.1, upload it to a new folder instead,
   such as apps/robinson27225/gedcom-desk-2/. Searching WikiTree works on the Apps server only.
-  The sheet's script has not changed since 1.7.0, so 2.5.0 doesn't need it updated.
+  The sheet's script has not changed since 1.7.0, so 2.6.1 doesn't need it updated.
 
 STEP 3. SHARE THE SHEET WITH THE TEAM
   In the sheet, click Share and add each helper as an Editor,
